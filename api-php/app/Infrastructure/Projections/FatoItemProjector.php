@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Projections;
+
+use App\Domain\Events\DomainEvent;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use RuntimeException;
+
+final class FatoItemProjector
+{
+    public function __construct(private readonly DimensaoSync $dimensoes)
+    {
+    }
+
+    public function projetar(DomainEvent $evento): void
+    {
+        match ($evento->type()) {
+            'LoteRegistrado' => $this->projetarLote($evento),
+            'ItemRecusado', 'ItemReaberto' => $this->projetarStatus($evento),
+            default => throw new InvalidArgumentException("Tipo de evento não suportado: {$evento->type()}"),
+        };
+    }
+
+    private function projetarLote(DomainEvent $evento): void
+    {
+        $payload = $evento->payload();
+        $itens = $this->lista($payload, 'itens');
+        $ids = [];
+        foreach ($itens as $item) {
+            $ids[] = $this->inteiro($item, 'item_id');
+        }
+        sort($ids, SORT_NUMERIC);
+
+        DB::transaction(function () use ($evento, $payload, $itens, $ids): void {
+            if (! $this->registrarProcessamento($evento)) {
+                return;
+            }
+
+            $this->bloquearItens($ids);
+            $supervisorKey = $this->dimensoes->sincronizarSupervisor($this->inteiro($payload, 'supervisor_id'));
+            $loteCodigo = $this->texto($payload, 'codigo');
+
+            foreach ($itens as $item) {
+                $itemId = $this->inteiro($item, 'item_id');
+                $dataKey = $this->dimensoes->sincronizarData($this->texto($item, 'data_atividade'));
+                $atividadeKey = $this->dimensoes->sincronizarAtividade($this->inteiro($item, 'atividade_id'));
+                $versaoInicial = $this->inteiro($item, 'versao');
+                $estadoMaisRecente = DB::selectOne(<<<'SQL'
+                    SELECT versao, realizado, motivo_key
+                    FROM dw.fato_status_evento
+                    WHERE item_id = ?
+                    ORDER BY versao DESC, ocorrido_em DESC, event_id DESC
+                    LIMIT 1
+                SQL, [$itemId]);
+
+                $versao = $versaoInicial;
+                $realizado = $this->booleano($item, 'realizado');
+                $motivoKey = null;
+                if ($estadoMaisRecente !== null && (int) $estadoMaisRecente->versao > $versaoInicial) {
+                    $versao = (int) $estadoMaisRecente->versao;
+                    $realizado = (bool) $estadoMaisRecente->realizado;
+                    $motivoKey = $estadoMaisRecente->motivo_key === null ? null : (int) $estadoMaisRecente->motivo_key;
+                }
+
+                DB::statement(<<<'SQL'
+                    INSERT INTO dw.fato_item_chamado
+                        (item_id, lote_codigo, data_key, supervisor_key, atividade_key, motivo_key, realizado, versao, duracao_min, flag_menor_5min)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (item_id) DO UPDATE SET
+                        lote_codigo = EXCLUDED.lote_codigo,
+                        data_key = EXCLUDED.data_key,
+                        supervisor_key = EXCLUDED.supervisor_key,
+                        atividade_key = EXCLUDED.atividade_key,
+                        motivo_key = EXCLUDED.motivo_key,
+                        realizado = EXCLUDED.realizado,
+                        versao = EXCLUDED.versao,
+                        duracao_min = EXCLUDED.duracao_min,
+                        flag_menor_5min = EXCLUDED.flag_menor_5min
+                    WHERE dw.fato_item_chamado.versao < EXCLUDED.versao
+                SQL, [
+                    $itemId,
+                    $loteCodigo,
+                    $dataKey,
+                    $supervisorKey,
+                    $atividadeKey,
+                    $motivoKey,
+                    $realizado,
+                    $versao,
+                    $this->inteiro($item, 'duracao_min'),
+                    $this->booleano($item, 'flag_menor_5min'),
+                ]);
+            }
+        });
+    }
+
+    private function projetarStatus(DomainEvent $evento): void
+    {
+        $payload = $evento->payload();
+        $itemId = $this->inteiro($payload, 'item_id');
+        $versao = $this->inteiro($payload, 'versao');
+        $realizado = $this->booleano($payload, 'realizado');
+        $motivoId = $payload['motivo_recusa_id'] ?? null;
+        if ($motivoId !== null && ! is_int($motivoId)) {
+            throw new InvalidArgumentException('motivo_recusa_id deve ser inteiro ou null.');
+        }
+
+        DB::transaction(function () use ($evento, $itemId, $versao, $realizado, $motivoId): void {
+            if (! $this->registrarProcessamento($evento)) {
+                return;
+            }
+
+            $this->bloquearItens([$itemId]);
+            $motivoKey = $motivoId === null ? null : $this->dimensoes->sincronizarMotivo($motivoId);
+
+            DB::statement(<<<'SQL'
+                INSERT INTO dw.fato_status_evento (event_id, item_id, versao, realizado, motivo_key, autor_id, ocorrido_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (event_id) DO NOTHING
+            SQL, [
+                $evento->eventId(),
+                $itemId,
+                $versao,
+                $realizado,
+                $motivoKey,
+                $evento->autorId(),
+                $evento->occurredAt(),
+            ]);
+
+            DB::statement(<<<'SQL'
+                UPDATE dw.fato_item_chamado
+                SET realizado = ?, motivo_key = ?, versao = ?
+                WHERE item_id = ? AND versao < ?
+            SQL, [$realizado, $motivoKey, $versao, $itemId, $versao]);
+        });
+    }
+
+    private function registrarProcessamento(DomainEvent $evento): bool
+    {
+        $result = DB::selectOne(<<<'SQL'
+            INSERT INTO dw.processed_events (event_id)
+            VALUES (?)
+            ON CONFLICT (event_id) DO NOTHING
+            RETURNING event_id
+        SQL, [$evento->eventId()]);
+
+        return $result !== null;
+    }
+
+    /** @param list<int> $ids */
+    private function bloquearItens(array $ids): void
+    {
+        foreach (array_unique($ids) as $id) {
+            DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', ["lotecheck:item:{$id}"]);
+        }
+    }
+
+    /** @param array<string,mixed> $payload @return list<array<string,mixed>> */
+    private function lista(array $payload, string $chave): array
+    {
+        $value = $payload[$chave] ?? null;
+        if (! is_array($value) || ! array_is_list($value)) {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve ser uma lista.");
+        }
+        foreach ($value as $item) {
+            if (! is_array($item)) {
+                throw new InvalidArgumentException("Payload inválido: cada elemento de {$chave} deve ser um objeto.");
+            }
+        }
+
+        return $value;
+    }
+
+    /** @param array<string,mixed> $payload */
+    private function inteiro(array $payload, string $chave): int
+    {
+        $value = $payload[$chave] ?? null;
+        if (! is_int($value)) {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve ser inteiro.");
+        }
+
+        return $value;
+    }
+
+    /** @param array<string,mixed> $payload */
+    private function texto(array $payload, string $chave): string
+    {
+        $value = $payload[$chave] ?? null;
+        if (! is_string($value) || $value === '') {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve ser texto não vazio.");
+        }
+
+        return $value;
+    }
+
+    /** @param array<string,mixed> $payload */
+    private function booleano(array $payload, string $chave): bool
+    {
+        $value = $payload[$chave] ?? null;
+        if (! is_bool($value)) {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve ser booleano.");
+        }
+
+        return $value;
+    }
+}

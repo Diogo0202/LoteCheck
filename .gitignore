@@ -1,0 +1,7 @@
+.env
+backups/
+node_modules/
+.next/
+api-php/vendor/
+api-php/.env
+api-php/storage/*.key
