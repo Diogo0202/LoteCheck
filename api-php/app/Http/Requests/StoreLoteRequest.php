@@ -29,16 +29,21 @@ final class StoreLoteRequest extends FormRequest
             'supervisor_id' => ['required_without:supervisor_nome', 'prohibits:supervisor_nome', 'nullable', 'integer', 'exists:supervisores,id'],
             'supervisor_nome' => ['required_without:supervisor_id', 'nullable', 'string', 'max:255', 'regex:/[\p{L}\p{N}]/u'],
             'nome_planilha' => ['nullable', 'string', 'max:255'],
-            'itens' => ['required', 'array', 'min:1'],
+            'itens' => ['required', 'array', 'min:1', 'max:'.$this->limite('max_itens')],
             'itens.*.linha_planilha' => ['required', 'integer', 'min:1', 'max:2147483647'],
-            'itens.*.matricula' => ['required', 'string', 'max:255'],
+            'itens.*.matricula' => ['required', 'string', 'max:64'],
             'itens.*.celula' => ['nullable', 'string', 'max:255'],
             'itens.*.data_atividade' => ['required', 'date_format:Y-m-d'],
             'itens.*.hora_inicio' => ['required_with:itens.*.hora_fim', 'nullable', 'string', 'regex:'.self::REGEX_HORA],
             'itens.*.hora_fim' => ['required_with:itens.*.hora_inicio', 'nullable', 'string', 'regex:'.self::REGEX_HORA],
             'itens.*.atividade_id' => ['nullable', 'integer', 'exists:catalogo_atividades,id'],
-            'itens.*.motivo_ajuste' => ['required', 'string'],
+            'itens.*.motivo_ajuste' => ['required', 'string', 'max:'.$this->limite('max_texto')],
         ];
+    }
+
+    private function limite(string $chave): int
+    {
+        return (int) config('importacao.'.$chave);
     }
 
     /** @return array<string, string> */
@@ -49,7 +54,10 @@ final class StoreLoteRequest extends FormRequest
             'codigo_id_chamado.regex' => 'Informe tkt- seguido de 9 números. Exemplo tkt-123456789.',
             'supervisor_nome.required_without' => 'Informe o nome do supervisor.',
             'supervisor_nome.regex' => 'Informe um nome de supervisor válido.',
+            'itens.max' => 'A planilha tem linhas demais: o limite é de '.$this->limite('max_itens').' linhas por chamado. Divida o arquivo e envie em chamados separados.',
             'itens.*.matricula.required' => 'Informe a matrícula.',
+            'itens.*.matricula.max' => 'A matrícula deve ter no máximo 64 caracteres.',
+            'itens.*.motivo_ajuste.max' => 'O motivo da pausa deve ter no máximo '.$this->limite('max_texto').' caracteres.',
             'itens.*.linha_planilha.required' => 'Informe a linha da planilha.',
             'itens.*.linha_planilha.max' => 'O número da linha deve ser menor ou igual a 2147483647.',
             'itens.*.data_atividade.required' => 'Data da atividade obrigatória.',
@@ -101,7 +109,7 @@ final class StoreLoteRequest extends FormRequest
 
         return new RegistrarLoteInput(
             strtolower($dados['codigo_id_chamado']),
-            isset($dados['supervisor_id']) ? (int) $dados['supervisor_id'] : $dados['supervisor_nome'],
+            isset($dados['supervisor_id']) ? (int) $dados['supervisor_id'] : (string) ($dados['supervisor_nome'] ?? ''),
             $itens,
             $dados['nome_planilha'] ?? null,
         );
@@ -131,8 +139,14 @@ final class StoreLoteRequest extends FormRequest
             }
         }
 
+        $mensagem = $erros === [] ? 'Dados do chamado inválidos.' : 'Planilha inválida. Corrija as linhas indicadas.';
+        $erroDeItens = $validator->errors()->first('itens');
+        if ($erros === [] && $erroDeItens !== '') {
+            $mensagem = $erroDeItens;
+        }
+
         throw new HttpResponseException(response()->json([
-            'message' => $erros === [] ? 'Dados do chamado inválidos.' : 'Planilha inválida. Corrija as linhas indicadas.',
+            'message' => $mensagem,
             'erros' => $erros,
             'total_rejeitado' => count($rejeitadas),
             'errors' => $validator->errors()->messages(),

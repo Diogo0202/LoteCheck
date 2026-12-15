@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as XLSX from "xlsx";
-import { lerFolha } from "./parser.ts";
+
+process.env.NEXT_PUBLIC_IMPORTACAO_MAX_ITENS = "3";
+process.env.NEXT_PUBLIC_IMPORTACAO_MAX_TEXTO = "20";
+const { lerFolha, lerArquivoPlanilha } = await import("./parser.ts");
+
+function arquivoXlsx(linhas) {
+  const livro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet(linhas), "Folha1");
+  const bytes = XLSX.write(livro, { type: "array", bookType: "xlsx" });
+  return bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).buffer;
+}
 
 const atividades = [{ id: 7, nome: "Orientação" }];
 
@@ -71,5 +81,30 @@ describe("parser de planilhas", () => {
 
     assert.equal(dataInvalida.erros[0].campo, "data_atividade");
     assert.equal(vazia.erros[0].campo, "arquivo");
+  });
+
+  it("rejeita planilha com mais linhas de dados que o limite, sem truncar em silêncio", () => {
+    const colunas = ["Matrícula", "Dia", "Motivo da pausa"];
+    const dados = (total) => Array.from({ length: total }, (_, i) => [String(i + 1), "31/12/2026", "Pausa"]);
+
+    const noLimite = lerArquivoPlanilha(arquivoXlsx([colunas, ...dados(3)]), atividades);
+    assert.deepEqual(noLimite.erros, []);
+    assert.equal(noLimite.itens.length, 3);
+
+    const acima = lerArquivoPlanilha(arquivoXlsx([colunas, ...dados(4)]), atividades);
+    assert.equal(acima.itens.length, 0);
+    assert.equal(acima.erros[0].campo, "arquivo");
+    assert.match(acima.erros[0].erro, /mais de 3 linhas/);
+  });
+
+  it("transforma motivo acima do limite em erro de linha", () => {
+    const colunas = ["Matrícula", "Dia", "Motivo da pausa"];
+    const resultado = lerFolha(
+      XLSX.utils.aoa_to_sheet([colunas, ["1", "31/12/2026", "x".repeat(21)], ["2", "31/12/2026", "x".repeat(20)]]),
+      atividades,
+    );
+
+    assert.equal(resultado.itens.length, 0);
+    assert.deepEqual(resultado.erros.map(({ linha, campo }) => [linha, campo]), [[2, "motivo_ajuste"]]);
   });
 });

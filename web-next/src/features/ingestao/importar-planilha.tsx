@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, apiJson } from "@/lib/api/client";
 import { sessaoKey } from "@/lib/api/sessao";
-import { lerArquivoPlanilha, normalizarTexto, type AtividadeCatalogo, type ErroImportacao, type ResultadoImportacao } from "./parser";
+import { lerArquivoPlanilha, MAX_BYTES, mensagemLimiteBytes, normalizarTexto, type AtividadeCatalogo, type ErroImportacao, type ResultadoImportacao } from "./parser";
 
 type Catalogos = { atividades: AtividadeCatalogo[]; supervisores: { id: number; nome: string }[] };
 type LoteCriado = { codigo_id_chamado: string; total_matriculas: number; nome_planilha: string };
@@ -70,6 +70,11 @@ export function ImportarPlanilha({ aoRegistrar }: { aoRegistrar: () => void }) {
       return;
     }
 
+    if (planilha.size > MAX_BYTES) {
+      setResultado({ itens: [], erros: [{ linha: 0, campo: "arquivo", erro: mensagemLimiteBytes() }] });
+      return;
+    }
+
     setLendo(true);
     try {
       setResultado(lerArquivoPlanilha(await planilha.arrayBuffer(), catalogos.data.atividades));
@@ -113,7 +118,7 @@ export function ImportarPlanilha({ aoRegistrar }: { aoRegistrar: () => void }) {
         const detalhes = erro.details as { erros?: ErroImportacao[]; errors?: Record<string, string[]> } | null;
         const mensagens = detalhes?.errors;
         setErroEnvio({
-          mensagem: mensagens?.codigo_id_chamado?.[0] ?? mensagens?.supervisor_nome?.[0] ?? mensagens?.nome_planilha?.[0] ?? erro.message,
+          mensagem: mensagens?.codigo_id_chamado?.[0] ?? mensagens?.supervisor_nome?.[0] ?? mensagens?.nome_planilha?.[0] ?? mensagens?.itens?.[0] ?? erro.message,
           erros: detalhes?.erros ?? [],
         });
       } else {

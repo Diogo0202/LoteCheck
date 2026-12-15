@@ -36,6 +36,24 @@ export type ResultadoImportacao = {
   erros: ErroImportacao[];
 };
 
+function limite(valor: string | undefined, padrao: number): number {
+  const numero = Number(valor);
+  return Number.isInteger(numero) && numero > 0 ? numero : padrao;
+}
+
+// Devem casar com IMPORTACAO_* da API (config/importacao.php).
+export const MAX_BYTES = limite(process.env.NEXT_PUBLIC_IMPORTACAO_MAX_BYTES, 5_242_880);
+export const MAX_ITENS = limite(process.env.NEXT_PUBLIC_IMPORTACAO_MAX_ITENS, 5000);
+export const MAX_TEXTO = limite(process.env.NEXT_PUBLIC_IMPORTACAO_MAX_TEXTO, 1000);
+
+export function mensagemLimiteBytes(): string {
+  return `O arquivo excede o limite de ${(MAX_BYTES / 1_048_576).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB.`;
+}
+
+export function mensagemLimiteLinhas(): string {
+  return `A planilha tem mais de ${MAX_ITENS.toLocaleString("pt-BR")} linhas de dados. Divida o arquivo e envie em chamados separados.`;
+}
+
 const CAMPOS: Array<{ nome: CabecalhoPlanilha; cabecalhos: string[]; obrigatorio?: boolean }> = [
   { nome: "matricula", cabecalhos: ["MATRÍCULA"], obrigatorio: true },
   { nome: "celula", cabecalhos: ["CELULA"] },
@@ -60,13 +78,25 @@ export function lerArquivoPlanilha(
   dados: ArrayBuffer,
   atividades: AtividadeCatalogo[],
 ): ResultadoImportacao {
-  const workbook = XLSX.read(dados, { type: "array", cellDates: true });
+  if (dados.byteLength > MAX_BYTES) {
+    return { itens: [], erros: [{ linha: 0, campo: "arquivo", erro: mensagemLimiteBytes() }] };
+  }
+
+  // sheetRows limita a leitura: cabeçalho + MAX_ITENS linhas + 1 para detectar excesso.
+  const workbook = XLSX.read(dados, { type: "array", cellDates: true, sheetRows: MAX_ITENS + 2 });
   const nomeFolha = workbook.SheetNames[0];
   if (!nomeFolha) {
     return { itens: [], erros: [{ linha: 1, campo: "arquivo", erro: "A planilha não contém abas." }] };
   }
 
-  return lerFolha(workbook.Sheets[nomeFolha], atividades, workbook.Workbook?.WBProps?.date1904);
+  const folha = workbook.Sheets[nomeFolha];
+  // Com sheetRows o !ref é truncado; o intervalo original fica em !fullref.
+  const referencia = (folha as XLSX.WorkSheet & { "!fullref"?: string })["!fullref"] ?? folha["!ref"];
+  if (referencia && XLSX.utils.decode_range(referencia).e.r > MAX_ITENS) {
+    return { itens: [], erros: [{ linha: 0, campo: "arquivo", erro: mensagemLimiteLinhas() }] };
+  }
+
+  return lerFolha(folha, atividades, workbook.Workbook?.WBProps?.date1904);
 }
 
 export function lerFolha(
@@ -115,8 +145,8 @@ export function lerFolha(
 
     const errosDaLinha: ErroImportacao[] = [];
     const matricula = textoValor(valores.matricula).trim();
-    if (matricula === "" || matricula.length > 255) {
-      errosDaLinha.push({ linha: linhaPlanilha, campo: "matricula", erro: "Informe uma matrícula com até 255 caracteres." });
+    if (matricula === "" || matricula.length > 64) {
+      errosDaLinha.push({ linha: linhaPlanilha, campo: "matricula", erro: "Informe uma matrícula com até 64 caracteres." });
     }
 
     const dataAtividade = converterData(valores.data_atividade, dataBase1904);
@@ -126,6 +156,9 @@ export function lerFolha(
 
     const motivo = textoValor(valores.motivo_ajuste).trim();
     if (!motivo) errosDaLinha.push({ linha: linhaPlanilha, campo: "motivo_ajuste", erro: "Informe o motivo da pausa." });
+    else if (motivo.length > MAX_TEXTO) {
+      errosDaLinha.push({ linha: linhaPlanilha, campo: "motivo_ajuste", erro: `O motivo da pausa deve ter no máximo ${MAX_TEXTO.toLocaleString("pt-BR")} caracteres.` });
+    }
 
     const horaInicio = converterHora(valores.hora_inicio);
     const horaFim = converterHora(valores.hora_fim);

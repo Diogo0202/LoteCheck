@@ -16,6 +16,15 @@ Plano completo: ver o plano do projeto (regras de negócio 1–5). Este arquivo 
 - `App\Domain\Auth\Clock` (interface: `agora()`, `hoje()`, const `FUSO`).
 - `config/cors.php` (origens via env, credentials), `bootstrap/app.php` com `statefulApi()`, `routes/api.php`.
 
+## Autorização e escopo de acesso (SEC-05)
+- Papéis: `analista` importa lotes e altera o status dos itens (`LotePolicy::create`, `Papel::podeAuditar()`); `gestor` só consulta (403 em `POST /api/lotes` e `PATCH /api/itens/{id}/status`).
+- Decisão do usuário: o escopo de leitura é **global**. Analista e gestor consultam todos os supervisores (listagem, painel, detalhe do lote, histórico do supervisor e exportação XLSX) até a matriz de acesso de produção ficar pronta. Não há filtro por supervisor nem por autor.
+- Coberto por `tests/Feature/Acesso/EscopoSupervisoresTest.php`, que é o ponto de troca se o escopo for restringido. Docblock em `LotePolicy::exportar`.
+
+## Limites de importação (SEC-06)
+- `POST /api/lotes` aplica `config/importacao.php`: `IMPORTACAO_MAX_ITENS` (padrão 5000 itens), `IMPORTACAO_MAX_TEXTO` (padrão 1000 caracteres no `motivo_ajuste`) e `IMPORTACAO_MAX_BYTES` (padrão 5242880, verificado só no navegador). Matrícula: máx. 64 caracteres.
+- O frontend lê os mesmos valores de `NEXT_PUBLIC_IMPORTACAO_*` (`web-next/.env.example`); mantenha-os iguais aos da API.
+
 ## Banco (Frente A)
 Extensões/funções/schema também em migration idempotente (o banco de teste não roda o init do docker):
 `unaccent`, `pgcrypto`, função `public.normalizar_texto(text)` IMMUTABLE (mesma do `docker/postgres/init/01-extensions.sql`), `CREATE SCHEMA IF NOT EXISTS dw`.
