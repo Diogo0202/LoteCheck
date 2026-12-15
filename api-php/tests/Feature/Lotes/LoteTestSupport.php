@@ -29,7 +29,7 @@ function semearCatalogo(TestCase $teste): array
  * @param  array<string, mixed>  $sobrescrever
  * @return array<string, mixed>
  */
-function payloadLote(array $catalogo, string $codigo = 'CH-1001', int $itens = 2, array $sobrescrever = []): array
+function payloadLote(array $catalogo, string $codigo = 'tkt-000001001', int $itens = 2, array $sobrescrever = []): array
 {
     $lista = [];
     for ($i = 1; $i <= $itens; $i++) {

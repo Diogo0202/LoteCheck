@@ -8,6 +8,8 @@ use App\Domain\Exceptions\ValorInvalidoException;
 
 final readonly class CodigoChamado
 {
+    public const FORMATO_TKT = '/\Atkt-[0-9]{9}\z/i';
+
     private const TAMANHO_MAXIMO = 60;
 
     private function __construct(private string $valor)

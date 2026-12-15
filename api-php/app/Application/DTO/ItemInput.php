@@ -11,9 +11,9 @@ final readonly class ItemInput
         public string $matricula,
         public ?string $celula,
         public string $dataAtividade,
-        public string $horaInicio,
-        public string $horaFim,
-        public int $atividadeId,
+        public ?string $horaInicio,
+        public ?string $horaFim,
+        public ?int $atividadeId,
         public ?string $motivoAjuste,
     ) {}
 }

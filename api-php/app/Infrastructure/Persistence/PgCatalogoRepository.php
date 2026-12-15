@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Domain\Repositories\CatalogoRepository;
+use App\Infrastructure\Cache\CatalogoCache;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 final class PgCatalogoRepository implements CatalogoRepository
 {
+    public function __construct(private readonly CatalogoCache $cache) {}
+
     public function atividades(): array
     {
         return $this->mapa('catalogo_atividades', 'nome');
@@ -37,6 +41,27 @@ final class PgCatalogoRepository implements CatalogoRepository
         return $this->idOuNulo(
             DB::table('supervisores')->whereRaw('nome_normalizado = public.normalizar_texto(?)', [$nome]),
         );
+    }
+
+    public function obterOuCriarSupervisor(string $nome): int
+    {
+        $existente = $this->supervisorIdPorNome($nome);
+        if ($existente !== null) {
+            return $existente;
+        }
+
+        $agora = now();
+        $inseridos = DB::table('supervisores')->insertOrIgnore([
+            'nome' => $nome,
+            'created_at' => $agora,
+            'updated_at' => $agora,
+        ]);
+        if ($inseridos > 0) {
+            DB::afterCommit($this->cache->invalidar(...));
+        }
+
+        return $this->supervisorIdPorNome($nome)
+            ?? throw new RuntimeException('Não foi possível registrar o supervisor.');
     }
 
     public function motivoExiste(int $id): bool

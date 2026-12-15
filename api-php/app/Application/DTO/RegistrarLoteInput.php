@@ -11,7 +11,8 @@ final readonly class RegistrarLoteInput
      */
     public function __construct(
         public string $codigo,
-        public int $supervisorId,
+        public int|string $supervisor,
         public array $itens,
+        public ?string $nomePlanilha = null,
     ) {}
 }

@@ -9,9 +9,11 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class AuthController extends Controller
@@ -48,12 +50,20 @@ final class AuthController extends Controller
         return response()->noContent();
     }
 
-    public function me(Request $request): UserResource
+    public function me(Request $request): JsonResponse
     {
         /** @var User $usuario */
         $usuario = $request->user();
 
-        return new UserResource($usuario);
+        $totalMatriculas = DB::table('lotes_chamados as l')
+            ->join('itens_chamado as i', 'i.lote_id', '=', 'l.id')
+            ->where('l.criado_por', $usuario->id)
+            ->value(DB::raw('count(DISTINCT (l.id, i.matricula))'));
+
+        return response()->json([
+            ...(new UserResource($usuario))->resolve($request),
+            'total_matriculas' => (int) $totalMatriculas,
+        ]);
     }
 
     private function guardWeb(): StatefulGuard

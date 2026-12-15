@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Projections;
 
+use App\Domain\Auth\Clock;
 use App\Domain\Events\DomainEvent;
+use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
-use RuntimeException;
 
 final class FatoItemProjector
 {
-    public function __construct(private readonly DimensaoSync $dimensoes)
-    {
-    }
+    public function __construct(private readonly DimensaoSync $dimensoes) {}
 
     public function projetar(DomainEvent $evento): void
     {
@@ -41,12 +42,23 @@ final class FatoItemProjector
 
             $this->bloquearItens($ids);
             $supervisorKey = $this->dimensoes->sincronizarSupervisor($this->inteiro($payload, 'supervisor_id'));
+            $autorKey = $this->dimensoes->sincronizarUsuario($this->inteiro($payload, 'autor_id'));
+            $dataRegistroKey = $this->dimensoes->sincronizarData(
+                $this->dataLocal($this->instante($payload, 'data_registro')),
+            );
             $loteCodigo = $this->texto($payload, 'codigo');
 
             foreach ($itens as $item) {
                 $itemId = $this->inteiro($item, 'item_id');
                 $dataKey = $this->dimensoes->sincronizarData($this->texto($item, 'data_atividade'));
-                $atividadeKey = $this->dimensoes->sincronizarAtividade($this->inteiro($item, 'atividade_id'));
+                $atividadeId = $this->inteiroOuNulo($item, 'atividade_id');
+                $atividadeKey = $atividadeId === null ? null : $this->dimensoes->sincronizarAtividade($atividadeId);
+                // Eventos gravados antes de o payload incluir matrícula e motivo do ajuste continuam válidos.
+                $matricula = $this->textoOuNulo($item, 'matricula');
+                $colaboradorKey = $matricula === null
+                    ? null
+                    : $this->dimensoes->sincronizarColaborador($matricula, $this->textoOuNulo($item, 'celula'));
+                $motivoAjusteKey = $this->dimensoes->sincronizarMotivoAjuste($this->textoOuNulo($item, 'motivo_ajuste'));
                 $versaoInicial = $this->inteiro($item, 'versao');
                 $estadoMaisRecente = DB::selectOne(<<<'SQL'
                     SELECT versao, realizado, motivo_key
@@ -67,12 +79,17 @@ final class FatoItemProjector
 
                 DB::statement(<<<'SQL'
                     INSERT INTO dw.fato_item_chamado
-                        (item_id, lote_codigo, data_key, supervisor_key, atividade_key, motivo_key, realizado, versao, duracao_min, flag_menor_5min)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        (item_id, lote_codigo, data_key, data_registro_key, supervisor_key, atividade_key, colaborador_key,
+                         motivo_ajuste_key, autor_key, motivo_key, realizado, versao, duracao_min, flag_menor_5min)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (item_id) DO UPDATE SET
                         lote_codigo = EXCLUDED.lote_codigo,
                         data_key = EXCLUDED.data_key,
+                        data_registro_key = EXCLUDED.data_registro_key,
                         supervisor_key = EXCLUDED.supervisor_key,
+                        colaborador_key = EXCLUDED.colaborador_key,
+                        motivo_ajuste_key = EXCLUDED.motivo_ajuste_key,
+                        autor_key = EXCLUDED.autor_key,
                         atividade_key = EXCLUDED.atividade_key,
                         motivo_key = EXCLUDED.motivo_key,
                         realizado = EXCLUDED.realizado,
@@ -84,12 +101,16 @@ final class FatoItemProjector
                     $itemId,
                     $loteCodigo,
                     $dataKey,
+                    $dataRegistroKey,
                     $supervisorKey,
                     $atividadeKey,
+                    $colaboradorKey,
+                    $motivoAjusteKey,
+                    $autorKey,
                     $motivoKey,
                     $realizado,
                     $versao,
-                    $this->inteiro($item, 'duracao_min'),
+                    $this->inteiroOuNulo($item, 'duracao_min'),
                     $this->booleano($item, 'flag_menor_5min'),
                 ]);
             }
@@ -114,10 +135,13 @@ final class FatoItemProjector
 
             $this->bloquearItens([$itemId]);
             $motivoKey = $motivoId === null ? null : $this->dimensoes->sincronizarMotivo($motivoId);
+            $dataKey = $this->dimensoes->sincronizarData($this->dataLocal($evento->occurredAt()));
+            $autorKey = $this->dimensoes->sincronizarUsuario($evento->autorId());
 
             DB::statement(<<<'SQL'
-                INSERT INTO dw.fato_status_evento (event_id, item_id, versao, realizado, motivo_key, autor_id, ocorrido_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO dw.fato_status_evento
+                    (event_id, item_id, versao, realizado, motivo_key, data_key, autor_key, autor_id, ocorrido_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO NOTHING
             SQL, [
                 $evento->eventId(),
@@ -125,6 +149,8 @@ final class FatoItemProjector
                 $versao,
                 $realizado,
                 $motivoKey,
+                $dataKey,
+                $autorKey,
                 $evento->autorId(),
                 $evento->occurredAt(),
             ]);
@@ -157,7 +183,10 @@ final class FatoItemProjector
         }
     }
 
-    /** @param array<string,mixed> $payload @return list<array<string,mixed>> */
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return list<array<string, mixed>>
+     */
     private function lista(array $payload, string $chave): array
     {
         $value = $payload[$chave] ?? null;
@@ -185,6 +214,14 @@ final class FatoItemProjector
     }
 
     /** @param array<string,mixed> $payload */
+    private function inteiroOuNulo(array $payload, string $chave): ?int
+    {
+        return array_key_exists($chave, $payload) && $payload[$chave] === null
+            ? null
+            : $this->inteiro($payload, $chave);
+    }
+
+    /** @param array<string,mixed> $payload */
     private function texto(array $payload, string $chave): string
     {
         $value = $payload[$chave] ?? null;
@@ -193,6 +230,37 @@ final class FatoItemProjector
         }
 
         return $value;
+    }
+
+    /** @param array<string,mixed> $payload */
+    private function textoOuNulo(array $payload, string $chave): ?string
+    {
+        $value = $payload[$chave] ?? null;
+        if ($value !== null && ! is_string($value)) {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve ser texto ou null.");
+        }
+
+        return $value === null || trim($value) === '' ? null : $value;
+    }
+
+    /** @param array<string,mixed> $payload */
+    private function instante(array $payload, string $chave): DateTimeImmutable
+    {
+        $texto = $this->texto($payload, $chave);
+        $instante = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $texto);
+        if ($instante === false) {
+            throw new InvalidArgumentException("Payload inválido: {$chave} deve estar no formato ATOM.");
+        }
+
+        return $instante;
+    }
+
+    /**
+     * Converte o instante para a data do calendário local usada pelas dimensões.
+     */
+    private function dataLocal(DateTimeImmutable $instante): string
+    {
+        return $instante->setTimezone(new DateTimeZone(Clock::FUSO))->format('Y-m-d');
     }
 
     /** @param array<string,mixed> $payload */

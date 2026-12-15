@@ -6,6 +6,7 @@ x-api-common: &api-common
   working_dir: /var/www/api
   volumes:
     - ./api-php:/var/www/api
+    - ./storage/crypto:/var/www/crypto:ro
   env_file: ./.env
   depends_on:
     postgres:
@@ -33,6 +34,23 @@ services:
 
   api:
     <<: *api-common
+
+  postgres-test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_DB: lotecheck_test
+      POSTGRES_USER: lotecheck_test
+      POSTGRES_PASSWORD: lotecheck-test
+      TZ: America/Sao_Paulo
+      PGTZ: America/Sao_Paulo
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lotecheck_test", "-d", "lotecheck_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
   nginx:
     image: nginx:1.27-alpine

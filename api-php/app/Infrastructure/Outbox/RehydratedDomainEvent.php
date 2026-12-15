@@ -10,7 +10,7 @@ use DateTimeImmutable;
 final readonly class RehydratedDomainEvent implements DomainEvent
 {
     /**
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      */
     public function __construct(
         private string $eventId,
@@ -21,8 +21,7 @@ final readonly class RehydratedDomainEvent implements DomainEvent
         private int $authorId,
         private DateTimeImmutable $occurredAt,
         private array $payload,
-    ) {
-    }
+    ) {}
 
     public function eventId(): string
     {

@@ -5,3 +5,4 @@ node_modules/
 api-php/vendor/
 api-php/.env
 api-php/storage/*.key
+/storage/crypto/

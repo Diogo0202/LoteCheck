@@ -22,16 +22,16 @@ final class ItemChamadoResource extends JsonResource
             'matricula' => $item->matricula,
             'celula' => $item->celula,
             'data_atividade' => $item->dataAtividade->format('Y-m-d'),
-            'hora_inicio' => $item->intervalo->inicio(),
-            'hora_fim' => $item->intervalo->fim(),
+            'hora_inicio' => $item->intervalo?->inicio(),
+            'hora_fim' => $item->intervalo?->fim(),
             'atividade_id' => $item->atividadeId,
             'motivo_ajuste' => $item->motivoAjuste,
             'realizado' => $item->realizado,
             'motivo_recusa_id' => $item->motivoRecusaId,
             'observacao' => $item->observacao,
             'versao' => $item->versao,
-            'duracao_min' => $item->intervalo->duracaoMinutos(),
-            'flag_menor_5min' => $item->intervalo->menorQueCincoMinutos(),
+            'duracao_min' => $item->intervalo?->duracaoMinutos(),
+            'flag_menor_5min' => $item->intervalo?->menorQueCincoMinutos() ?? false,
         ];
     }
 }

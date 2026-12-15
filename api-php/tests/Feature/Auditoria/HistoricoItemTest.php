@@ -10,7 +10,7 @@ use App\Models\User;
 it('lista o historico do item em ordem cronologica com o autor', function (): void {
     $catalogo = semearCatalogo($this);
     $analista = User::factory()->analista()->create(['nome' => 'Ana Auditora']);
-    $this->actingAs($analista, 'sanctum')->postJson('/api/lotes', payloadLote($catalogo, 'CH-HIST', 1))->assertCreated();
+    $this->actingAs($analista, 'sanctum')->postJson('/api/lotes', payloadLote($catalogo, 'tkt-000001008', 1))->assertCreated();
     $itemId = (int) ItemChamadoModel::query()->value('id');
 
     $this->actingAs($analista, 'sanctum')->patchJson("/api/itens/{$itemId}/status", [

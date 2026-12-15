@@ -6,19 +6,19 @@ namespace App\Infrastructure\Outbox;
 
 use App\Infrastructure\Factories\DomainEventFactory;
 use App\Infrastructure\Persistence\Eloquent\OutboxEventModel;
-use App\Infrastructure\Projections\FatoItemProjector;
+use Illuminate\Contracts\Events\Dispatcher as EventBus;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Database\Eloquent\Builder;
 use Throwable;
 
 final readonly class OutboxRelay
 {
     public function __construct(
         private DomainEventFactory $eventFactory,
-        private FatoItemProjector $projector,
-    ) {
-    }
+        private EventBus $eventBus,
+    ) {}
 
     /** Processa até 100 mensagens prontas e devolve quantas foram projetadas. */
     public function processarPendentes(int $limite = 100): int
@@ -49,7 +49,7 @@ final readonly class OutboxRelay
                     // aborted or prevent later locked messages from being projected.
                     DB::transaction(function () use ($mensagem): void {
                         $evento = $this->eventFactory->fromOutboxRow($mensagem);
-                        $this->projector->projetar($evento);
+                        $this->eventBus->dispatch($evento);
 
                         $mensagem->attempts++;
                         $mensagem->last_error = null;
@@ -57,6 +57,8 @@ final readonly class OutboxRelay
                         $mensagem->save();
                     });
                     $projetadas++;
+                } catch (DeadlockException $erro) {
+                    throw $erro;
                 } catch (Throwable $erro) {
                     $mensagem->attempts++;
                     $delay = min(60, 2 ** min($mensagem->attempts, 6));
@@ -73,6 +75,6 @@ final readonly class OutboxRelay
             }
 
             return $projetadas;
-        });
+        }, attempts: 3);
     }
 }

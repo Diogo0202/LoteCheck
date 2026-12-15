@@ -23,6 +23,8 @@ final class LoteResource extends JsonResource
             'supervisor_id' => $lote->supervisorId,
             'data_registro' => $lote->dataRegistro->format(DateTimeInterface::ATOM),
             'criado_por' => $lote->criadoPor,
+            'nome_planilha' => $lote->nomePlanilha,
+            'total_matriculas' => $lote->totalMatriculas(),
             'total_itens' => count($lote->itens),
             'itens' => ItemChamadoResource::collection($lote->itens),
         ];

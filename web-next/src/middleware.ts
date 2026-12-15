@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export function middleware(request: NextRequest) {
-  const sessionCookie = process.env.LOTECHECK_SESSION_COOKIE ?? "laravel-session";
+  const sessionCookie = process.env.LOTECHECK_SESSION_COOKIE ?? "lotecheck-session";
 
   if (!request.cookies.has(sessionCookie)) {
     return NextResponse.redirect(new URL("/login", request.url));
@@ -10,4 +10,4 @@ export function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/", "/novo-lote", "/auditoria/:path*"] };
+export const config = { matcher: ["/", "/chamados", "/perfil", "/novo-lote", "/auditoria/:path*"] };

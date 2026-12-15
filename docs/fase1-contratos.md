@@ -6,8 +6,8 @@ Plano completo: ver o plano do projeto (regras de negócio 1–5). Este arquivo 
 ## Ambiente
 - Rodar comandos SEMPRE no container: `docker compose exec -T api <cmd>` a partir de `D:\LoteCheck`.
   No PowerShell, antes: `$env:PATH="$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin;$env:PATH"`.
-- PHP 8.3, Laravel 13, Sanctum 4, Pest 4, Larastan. Postgres 16. Banco de teste: `lotecheck_test` (phpunit.xml já aponta).
-- Testes: `docker compose exec -T api ./vendor/bin/pest`. Feature tests usam `RefreshDatabase` (já em tests/Pest.php).
+- PHP 8.3, Laravel 13, Sanctum 4, Pest 4, Larastan. Postgres 16. O banco `lotecheck_test` roda no serviço isolado `postgres-test`.
+- Testes: suba `docker compose up -d --wait postgres-test` e rode `docker compose exec -T api ./vendor/bin/pest`. A suíte confere a conexão antes de recriar as tabelas.
 - Não rode `composer require` (dependências já instaladas). Não edite arquivos fora da sua frente.
 - `declare(strict_types=1);` em todo PHP novo. Nomes de domínio em português.
 
@@ -38,6 +38,15 @@ DW (`dw`):
 - `dw.fato_status_evento (event_id uuid PK, item_id bigint, versao int, realizado bool, motivo_key int null, autor_id bigint, ocorrido_em timestamptz)`.
 - `dw.processed_events (event_id uuid PK, processed_at timestamptz default now())`.
 
+Complemento do star schema (migration `2026_12_14_000006_completar_modelo_dimensional`). Com ele, o painel inteiro lê só do `dw`:
+- `dw.dim_data` ganha `trimestre smallint`, `nome_mes varchar` e `fim_de_semana bool`.
+- `dw.dim_usuario (usuario_key serial PK, usuario_id bigint UNIQUE, nome)` guarda o autor do lote ou da mudança de status. Se o usuário não existir no OLTP, a chave fica nula e a projeção segue.
+- `dw.dim_colaborador (colaborador_key serial PK, matricula UNIQUE, celula null)` é SCD tipo 1. A célula informada mais recente substitui a anterior, e uma célula vazia não apaga a conhecida.
+- `dw.dim_motivo_ajuste (motivo_ajuste_key serial PK, descricao_normalizada UNIQUE, descricao)` agrupa o texto livre da planilha sem diferenciar espaços repetidos nem caixa. A primeira grafia vira a `descricao`.
+- `dw.fato_item_chamado` ganha `data_registro_key` (role-playing de `dim_data` com a data local de `America/Sao_Paulo` do registro do lote), `colaborador_key`, `motivo_ajuste_key` e `autor_key`. `lote_codigo` segue como dimensão degenerada. O grão continua sendo um item de chamado.
+- `dw.fato_status_evento` ganha `data_key` (data local do evento), `autor_key` e a FK de `motivo_key` para `dim_motivo_recusa`.
+- A migration preenche as novas chaves dos fatos já projetados a partir do OLTP.
+
 Eloquent (só Infrastructure): `App\Infrastructure\Persistence\Eloquent\{SupervisorModel, AtividadeModel, MotivoRecusaModel, LoteChamadoModel, ItemChamadoModel, ItemStatusHistoricoModel, OutboxEventModel}`. `App\Models\User` continua sendo o model de auth (adicionar `HasApiTokens`, fillable nome/email/password/papel, cast `papel` => `Papel::class`).
 Factories Eloquent: `UserFactory` (campo `nome`, papel default analista, states `analista()`/`gestor()`).
 Seeders: `CatalogoSeeder` (atividades: PROBLEMAS TÉCNICOS, ORIENTAÇÃO, ATRASO/BH, SAÍDA ANTECIPADA, ESQUECIMENTO DE MARCAÇÃO, REUNIÃO, TREINAMENTO, FEEDBACK; motivos: INFERIOR A 5 MINUTOS, ATRASO EM DMM, PAUSA NÃO BATIDA — sem `SEM MATRÍCULA`; supervisores de exemplo), `UserSeeder` (lê `SEED_ANALISTA_*`/`SEED_GESTOR_*` do env), `DatabaseSeeder` chama ambos. Idempotentes (`upsert`/`firstOrCreate`).
@@ -50,7 +59,7 @@ Seeders: `CatalogoSeeder` (atividades: PROBLEMAS TÉCNICOS, ORIENTAÇÃO, ATRASO
   Construtor estático `novo(...)` (realizado=true, versao=1). Prototype: `cloneComStatus(bool $realizado, ?int $motivoRecusaId, ?string $observacao): self` (versao+1; `realizado=false` sem motivo → `MotivoObrigatorioException`; `realizado=true` limpa motivo e observação). Atalhos `recusar(?int $motivo, ?string $obs)` e `reabrir()`. `status(): StatusItem`. `comId(int): self`.
 - `Lote\LoteChamado`: `?int id`, `CodigoChamado codigo`, `int supervisorId`, `DateTimeImmutable dataRegistro`, `int criadoPor`, `list<ItemChamado> itens` (≥1). `comIds(int $loteId, list<int> $itemIds): self`.
 - `Events\DomainEvent` (interface): `eventId(): string` (uuid), `type(): string`, `aggregateType(): string`, `aggregateId(): string`, `versao(): int`, `autorId(): int`, `occurredAt(): DateTimeImmutable`, `payload(): array<string,mixed>`.
-- `Events\LoteRegistrado` (aggregate `lote`, versao 1; payload: `lote_id, codigo, supervisor_id, data_registro (ATOM), autor_id, itens: [{item_id, data_atividade Y-m-d, atividade_id, realizado: true, versao: 1, duracao_min, flag_menor_5min}]`). Fábrica estática `fromLote(LoteChamado, DateTimeImmutable $agora)`.
+- `Events\LoteRegistrado` (aggregate `lote`, versao 1; payload: `lote_id, codigo, supervisor_id, data_registro (ATOM), autor_id, itens: [{item_id, matricula, celula, motivo_ajuste, data_atividade Y-m-d, atividade_id, realizado: true, versao: 1, duracao_min, flag_menor_5min}]`). Fábrica estática `fromLote(LoteChamado, DateTimeImmutable $agora)`.
 - `Events\ItemRecusado` / `Events\ItemReaberto` (aggregate `item`; payload: `item_id, lote_codigo, versao, realizado, motivo_recusa_id, observacao, autor_id`). Fábrica `fromItem(ItemChamado $novo, string $loteCodigo, int $autorId, DateTimeImmutable $agora)`.
 - `Repositories\LoteRepository`: `existeCodigo(CodigoChamado): bool`; `salvar(LoteChamado): LoteChamado` (devolve com ids); `buscarPorCodigo(CodigoChamado): ?LoteChamado`; `buscarItem(int $itemId): ?ItemChamado`; `codigoDoLoteDoItem(int $itemId): ?string`; `atualizarItemSeVersao(ItemChamado $novo, int $versaoEsperada, int $autorId): bool` (UPDATE ... WHERE versao = :esperada; false = conflito); `registrarHistorico(ItemChamado $anterior, ItemChamado $novo, int $autorId, DateTimeImmutable $em): void`.
 - `Repositories\CatalogoRepository`: `atividades(): array<int,string>`, `motivos(): array<int,string>`, `supervisores(): array<int,string>` (id => nome); `atividadeIdPorNome(string): ?int`, `supervisorIdPorNome(string): ?int` (comparação normalizada), `motivoExiste(int): bool`.

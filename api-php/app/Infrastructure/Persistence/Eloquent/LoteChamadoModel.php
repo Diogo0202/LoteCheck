@@ -14,7 +14,7 @@ class LoteChamadoModel extends Model
     protected $table = 'lotes_chamados';
 
     /** @var list<string> */
-    protected $fillable = ['codigo_id_chamado', 'supervisor_id', 'data_registro', 'criado_por'];
+    protected $fillable = ['codigo_id_chamado', 'supervisor_id', 'data_registro', 'criado_por', 'nome_planilha'];
 
     protected $casts = ['data_registro' => 'datetime'];
 

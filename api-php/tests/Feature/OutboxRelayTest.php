@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Infrastructure\Outbox\OutboxRelay;
 use App\Infrastructure\Persistence\Eloquent\OutboxEventModel;
-use App\Infrastructure\Projections\FatoItemProjector;
 use Illuminate\Support\Facades\Log;
 
 it('continua para o próximo evento quando uma mensagem falha', function (): void {
@@ -41,6 +40,10 @@ it('continua para o próximo evento quando uma mensagem falha', function (): voi
     $this->assertDatabaseHas('dw.processed_events', [
         'event_id' => 'a158cb6e-a5c2-4c3e-93cc-fffd3135d168',
     ]);
+
+    expect(app(OutboxRelay::class)->processarPendentes())->toBe(0)
+        ->and($falho->refresh()->attempts)->toBe(1);
+
     Log::shouldHaveReceived('warning')->once();
 });
 

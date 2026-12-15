@@ -18,7 +18,7 @@ final class DomainEventFactory
 
     public function fromOutboxRow(OutboxEventModel $row): DomainEvent
     {
-        $payload = $row->payload;
+        $payload = $row->getAttribute('payload');
         if (! is_array($payload) || array_is_list($payload)) {
             throw new InvalidArgumentException('Payload do evento precisa ser um objeto JSON.');
         }

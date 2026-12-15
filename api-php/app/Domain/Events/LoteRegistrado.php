@@ -13,7 +13,7 @@ use Ramsey\Uuid\Uuid;
 final readonly class LoteRegistrado implements DomainEvent
 {
     /**
-     * @param array<string,mixed> $payload
+     * @param  array<string,mixed>  $payload
      */
     private function __construct(
         private string $eventId,
@@ -21,8 +21,7 @@ final readonly class LoteRegistrado implements DomainEvent
         private int $autorId,
         private DateTimeImmutable $occurredAt,
         private array $payload,
-    ) {
-    }
+    ) {}
 
     public static function fromLote(LoteChamado $lote, DateTimeImmutable $agora): self
     {
@@ -37,12 +36,15 @@ final readonly class LoteRegistrado implements DomainEvent
             }
             $itens[] = [
                 'item_id' => $item->id,
+                'matricula' => $item->matricula,
+                'celula' => $item->celula,
+                'motivo_ajuste' => $item->motivoAjuste,
                 'data_atividade' => $item->dataAtividade->format('Y-m-d'),
                 'atividade_id' => $item->atividadeId,
                 'realizado' => true,
                 'versao' => 1,
-                'duracao_min' => $item->intervalo->duracaoMinutos(),
-                'flag_menor_5min' => $item->intervalo->menorQueCincoMinutos(),
+                'duracao_min' => $item->intervalo?->duracaoMinutos(),
+                'flag_menor_5min' => $item->intervalo?->menorQueCincoMinutos() ?? false,
             ];
         }
 

@@ -15,17 +15,22 @@ use App\Domain\Exceptions\ValorInvalidoException;
 use App\Domain\Exceptions\VersaoDesatualizadaException;
 use App\Domain\Repositories\EventPublisher;
 use App\Domain\Repositories\LoteRepository;
+use App\Infrastructure\Factories\ExportFactory;
 use App\Infrastructure\Factories\LoteFactory;
+use App\Infrastructure\Factories\XlsxAuditadoExportFactory;
 use App\Infrastructure\Outbox\OutboxWriter;
+use App\Infrastructure\Outbox\RehydratedDomainEvent;
 use App\Infrastructure\Persistence\Eloquent\ItemChamadoModel;
 use App\Infrastructure\Persistence\Eloquent\LoteChamadoModel;
 use App\Infrastructure\Persistence\EloquentHistoricoItemQuery;
 use App\Infrastructure\Persistence\EloquentLoteRepository;
 use App\Infrastructure\Persistence\LaravelTransactionManager;
+use App\Infrastructure\Projections\FatoItemProjector;
 use App\Policies\ItemPolicy;
 use App\Policies\LotePolicy;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -38,6 +43,7 @@ final class LoteServiceProvider extends ServiceProvider
         $this->app->bind(EventPublisher::class, OutboxWriter::class);
         $this->app->bind(TransactionManager::class, LaravelTransactionManager::class);
         $this->app->bind(FabricaDeLote::class, LoteFactory::class);
+        $this->app->bind(ExportFactory::class, XlsxAuditadoExportFactory::class);
         $this->app->bind(HistoricoItemQuery::class, EloquentHistoricoItemQuery::class);
     }
 
@@ -45,6 +51,7 @@ final class LoteServiceProvider extends ServiceProvider
     {
         Gate::policy(LoteChamadoModel::class, LotePolicy::class);
         Gate::policy(ItemChamadoModel::class, ItemPolicy::class);
+        Event::listen(RehydratedDomainEvent::class, [FatoItemProjector::class, 'projetar']);
 
         $this->callAfterResolving(ExceptionHandler::class, function (ExceptionHandler $handler): void {
             if (! $handler instanceof Handler) {

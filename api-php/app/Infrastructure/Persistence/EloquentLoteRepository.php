@@ -25,6 +25,10 @@ final class EloquentLoteRepository implements LoteRepository
 
     public function existeCodigo(CodigoChamado $codigo): bool
     {
+        if (preg_match(CodigoChamado::FORMATO_TKT, $codigo->valor()) === 1) {
+            return LoteChamadoModel::query()->whereRaw('lower(codigo_id_chamado) = ?', [strtolower($codigo->valor())])->exists();
+        }
+
         return LoteChamadoModel::query()->where('codigo_id_chamado', $codigo->valor())->exists();
     }
 
@@ -38,6 +42,7 @@ final class EloquentLoteRepository implements LoteRepository
                 'supervisor_id' => $lote->supervisorId,
                 'data_registro' => $agora,
                 'criado_por' => $lote->criadoPor,
+                'nome_planilha' => $lote->nomePlanilha,
             ]);
         } catch (UniqueConstraintViolationException $e) {
             throw new LoteDuplicadoException("O chamado {$lote->codigo->valor()} já foi registrado.", 0, $e);
@@ -52,8 +57,8 @@ final class EloquentLoteRepository implements LoteRepository
                 'matricula' => $item->matricula,
                 'celula' => $item->celula,
                 'data_atividade' => $item->dataAtividade->format('Y-m-d'),
-                'hora_inicio' => $item->intervalo->inicio(),
-                'hora_fim' => $item->intervalo->fim(),
+                'hora_inicio' => $item->intervalo?->inicio(),
+                'hora_fim' => $item->intervalo?->fim(),
                 'atividade_id' => $item->atividadeId,
                 'motivo_ajuste' => $item->motivoAjuste,
                 'realizado' => true,
@@ -78,6 +83,9 @@ final class EloquentLoteRepository implements LoteRepository
     public function buscarPorCodigo(CodigoChamado $codigo): ?LoteChamado
     {
         $modelo = LoteChamadoModel::query()->where('codigo_id_chamado', $codigo->valor())->first();
+        if ($modelo === null && preg_match(CodigoChamado::FORMATO_TKT, $codigo->valor()) === 1) {
+            $modelo = LoteChamadoModel::query()->whereRaw('lower(codigo_id_chamado) = ?', [strtolower($codigo->valor())])->orderBy('id')->first();
+        }
         if ($modelo === null) {
             return null;
         }
@@ -96,6 +104,7 @@ final class EloquentLoteRepository implements LoteRepository
             new DateTimeImmutable((string) $modelo->getRawOriginal('data_registro')),
             (int) $modelo->getAttribute('criado_por'),
             $itens,
+            $this->textoOuNulo($modelo->getAttribute('nome_planilha')),
         );
     }
 
@@ -153,14 +162,17 @@ final class EloquentLoteRepository implements LoteRepository
 
     private function hidratar(ItemChamadoModel $m): ItemChamado
     {
+        $inicio = $this->textoOuNulo($m->getRawOriginal('hora_inicio'));
+        $fim = $this->textoOuNulo($m->getRawOriginal('hora_fim'));
+
         return ItemChamado::reconstituir(
             (int) $m->getKey(),
             $this->inteiroOuNulo($m->getAttribute('linha_planilha')),
             (string) $m->getAttribute('matricula'),
             $this->textoOuNulo($m->getAttribute('celula')),
             new DateTimeImmutable((string) $m->getRawOriginal('data_atividade')),
-            Intervalo::de((string) $m->getRawOriginal('hora_inicio'), (string) $m->getRawOriginal('hora_fim')),
-            (int) $m->getAttribute('atividade_id'),
+            $inicio !== null && $fim !== null ? Intervalo::de($inicio, $fim) : null,
+            $this->inteiroOuNulo($m->getAttribute('atividade_id')),
             $this->textoOuNulo($m->getAttribute('motivo_ajuste')),
             (bool) $m->getAttribute('realizado'),
             $this->inteiroOuNulo($m->getAttribute('motivo_recusa_id')),

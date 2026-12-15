@@ -50,25 +50,25 @@ it('LoteRegistrado expõe metadados e payload completo', function () {
             'data_registro' => '2025-03-10T09:00:00-03:00',
             'autor_id' => 8,
             'itens' => [
-                ['item_id' => 201, 'data_atividade' => '2025-03-10', 'atividade_id' => 4, 'realizado' => true, 'versao' => 1, 'duracao_min' => 3, 'flag_menor_5min' => true],
-                ['item_id' => 202, 'data_atividade' => '2025-03-10', 'atividade_id' => 4, 'realizado' => true, 'versao' => 1, 'duracao_min' => 60, 'flag_menor_5min' => false],
+                ['item_id' => 201, 'matricula' => '999', 'celula' => null, 'motivo_ajuste' => null, 'data_atividade' => '2025-03-10', 'atividade_id' => 4, 'realizado' => true, 'versao' => 1, 'duracao_min' => 3, 'flag_menor_5min' => true],
+                ['item_id' => 202, 'matricula' => '999', 'celula' => null, 'motivo_ajuste' => null, 'data_atividade' => '2025-03-10', 'atividade_id' => 4, 'realizado' => true, 'versao' => 1, 'duracao_min' => 60, 'flag_menor_5min' => false],
             ],
         ]);
 });
 
 it('LoteRegistrado gera eventIds distintos', function () {
-    $a = LoteRegistrado::fromLote(loteComIds(), new DateTimeImmutable());
-    $b = LoteRegistrado::fromLote(loteComIds(), new DateTimeImmutable());
+    $a = LoteRegistrado::fromLote(loteComIds(), new DateTimeImmutable);
+    $b = LoteRegistrado::fromLote(loteComIds(), new DateTimeImmutable);
 
     expect($a->eventId())->not->toBe($b->eventId());
 });
 
 it('LoteRegistrado exige lote e itens com id', function () {
-    $lote = new LoteChamado(null, CodigoChamado::de('X'), 1, new DateTimeImmutable(), 1, [
-        ItemChamado::novo(null, '1', null, new DateTimeImmutable(), Intervalo::de('08:00', '09:00'), 1),
+    $lote = new LoteChamado(null, CodigoChamado::de('X'), 1, new DateTimeImmutable, 1, [
+        ItemChamado::novo(null, '1', null, new DateTimeImmutable, Intervalo::de('08:00', '09:00'), 1),
     ]);
 
-    LoteRegistrado::fromLote($lote, new DateTimeImmutable());
+    LoteRegistrado::fromLote($lote, new DateTimeImmutable);
 })->throws(ValorInvalidoException::class);
 
 it('ItemRecusado expõe metadados e payload completo', function () {
@@ -113,7 +113,7 @@ it('ItemReaberto expõe metadados e payload completo', function () {
 });
 
 it('eventos de item exigem item com id', function () {
-    $item = ItemChamado::novo(null, '1', null, new DateTimeImmutable(), Intervalo::de('08:00', '09:00'), 1)->recusar(1);
+    $item = ItemChamado::novo(null, '1', null, new DateTimeImmutable, Intervalo::de('08:00', '09:00'), 1)->recusar(1);
 
-    ItemRecusado::fromItem($item, 'X', 1, new DateTimeImmutable());
+    ItemRecusado::fromItem($item, 'X', 1, new DateTimeImmutable);
 })->throws(ValorInvalidoException::class);

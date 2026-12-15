@@ -8,6 +8,7 @@ export type Usuario = {
   nome: string;
   email: string;
   papel: "analista" | "gestor";
+  total_matriculas: number;
 };
 
 export const sessaoKey = ["sessao"] as const;

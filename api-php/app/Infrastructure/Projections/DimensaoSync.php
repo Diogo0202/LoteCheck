@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Projections;
 
 use DateTimeImmutable;
-use InvalidArgumentException;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use RuntimeException;
 
 final class DimensaoSync
@@ -47,32 +47,110 @@ final class DimensaoSync
         return $this->chave($result?->motivo_key, 'motivo de recusa', $motivoId);
     }
 
+    /**
+     * O autor é atributo descritivo: se o usuário já não existe no OLTP, o fato fica sem autor
+     * em vez de travar a projeção do evento.
+     */
+    public function sincronizarUsuario(int $usuarioId): ?int
+    {
+        $result = DB::selectOne(<<<'SQL'
+            INSERT INTO dw.dim_usuario (usuario_id, nome)
+            SELECT id, nome FROM public.users WHERE id = ?
+            ON CONFLICT (usuario_id) DO UPDATE SET nome = EXCLUDED.nome
+            RETURNING usuario_key
+        SQL, [$usuarioId]);
+
+        if ($result !== null) {
+            return (int) $result->usuario_key;
+        }
+
+        $existente = DB::selectOne('SELECT usuario_key FROM dw.dim_usuario WHERE usuario_id = ?', [$usuarioId]);
+
+        return $existente === null ? null : (int) $existente->usuario_key;
+    }
+
+    /**
+     * SCD tipo 1: a célula mais recente informada substitui a anterior; célula vazia não apaga a conhecida.
+     */
+    public function sincronizarColaborador(string $matricula, ?string $celula): int
+    {
+        $matricula = trim($matricula);
+        if ($matricula === '') {
+            throw new InvalidArgumentException('A matrícula do colaborador não pode ser vazia.');
+        }
+        $celula = $celula === null || trim($celula) === '' ? null : trim($celula);
+
+        $result = DB::selectOne(<<<'SQL'
+            INSERT INTO dw.dim_colaborador (matricula, celula)
+            VALUES (?, ?)
+            ON CONFLICT (matricula) DO UPDATE
+                SET celula = coalesce(EXCLUDED.celula, dw.dim_colaborador.celula)
+            RETURNING colaborador_key
+        SQL, [$matricula, $celula]);
+
+        if ($result === null) {
+            throw new RuntimeException("Não foi possível sincronizar o colaborador {$matricula}.");
+        }
+
+        return (int) $result->colaborador_key;
+    }
+
+    /**
+     * Agrupa variações de espaço e caixa do texto livre da planilha; a primeira grafia vira a descrição.
+     */
+    public function sincronizarMotivoAjuste(?string $motivo): ?int
+    {
+        if ($motivo === null) {
+            return null;
+        }
+
+        $result = DB::selectOne(<<<'SQL'
+            WITH entrada AS (
+                SELECT nullif(btrim(regexp_replace(?, '[[:space:]]+', ' ', 'g')), '') AS descricao
+            )
+            INSERT INTO dw.dim_motivo_ajuste (descricao_normalizada, descricao)
+            SELECT lower(descricao), descricao FROM entrada WHERE descricao IS NOT NULL
+            ON CONFLICT (descricao_normalizada) DO UPDATE SET descricao = dw.dim_motivo_ajuste.descricao
+            RETURNING motivo_ajuste_key
+        SQL, [$motivo]);
+
+        return $result === null ? null : (int) $result->motivo_ajuste_key;
+    }
+
     public function sincronizarData(string $data): int
     {
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $data);
         if ($date === false || $date->format('Y-m-d') !== $data) {
-            throw new InvalidArgumentException("Data de atividade inválida: {$data}");
+            throw new InvalidArgumentException("Data inválida para a dimensão de data: {$data}");
         }
 
         $result = DB::selectOne(<<<'SQL'
-            INSERT INTO dw.dim_data (data_key, data, dia_semana, nome_dia, semana, mes, ano)
+            WITH entrada AS (SELECT CAST(? AS date) AS d)
+            INSERT INTO dw.dim_data (data_key, data, dia_semana, nome_dia, semana, mes, ano, trimestre, nome_mes, fim_de_semana)
             SELECT
-                to_char(?::date, 'YYYYMMDD')::int,
-                ?::date,
-                extract(isodow FROM ?::date)::smallint,
-                (ARRAY['segunda','terça','quarta','quinta','sexta','sábado','domingo'])[extract(isodow FROM ?::date)::int],
-                extract(week FROM ?::date)::smallint,
-                extract(month FROM ?::date)::smallint,
-                extract(year FROM ?::date)::smallint
+                to_char(d, 'YYYYMMDD')::int,
+                d,
+                extract(isodow FROM d)::smallint,
+                (ARRAY['segunda','terça','quarta','quinta','sexta','sábado','domingo'])[extract(isodow FROM d)::int],
+                extract(week FROM d)::smallint,
+                extract(month FROM d)::smallint,
+                extract(year FROM d)::smallint,
+                extract(quarter FROM d)::smallint,
+                (ARRAY['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'])[extract(month FROM d)::int],
+                extract(isodow FROM d) IN (6, 7)
+            FROM entrada
             ON CONFLICT (data_key) DO UPDATE SET
                 data = EXCLUDED.data,
                 dia_semana = EXCLUDED.dia_semana,
                 nome_dia = EXCLUDED.nome_dia,
                 semana = EXCLUDED.semana,
                 mes = EXCLUDED.mes,
-                ano = EXCLUDED.ano
+                ano = EXCLUDED.ano,
+                trimestre = EXCLUDED.trimestre,
+                nome_mes = EXCLUDED.nome_mes,
+                fim_de_semana = EXCLUDED.fim_de_semana
             RETURNING data_key
-        SQL, array_fill(0, 7, $data));
+        SQL, [$data]);
 
         if ($result === null) {
             throw new RuntimeException("Não foi possível sincronizar a dimensão de data {$data}.");

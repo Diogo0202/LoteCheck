@@ -6,6 +6,7 @@ namespace App\Http\Requests;
 
 use App\Application\DTO\ItemInput;
 use App\Application\DTO\RegistrarLoteInput;
+use App\Domain\Lote\CodigoChamado;
 use App\Infrastructure\Persistence\Eloquent\LoteChamadoModel;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -20,21 +21,23 @@ final class StoreLoteRequest extends FormRequest
         return $this->user()?->can('create', LoteChamadoModel::class) ?? false;
     }
 
-    /** @return array<string, array<int, string>> */
+    /** @return array<string, list<string>> */
     public function rules(): array
     {
         return [
-            'codigo_id_chamado' => ['required', 'string', 'max:60'],
-            'supervisor_id' => ['required', 'integer', 'exists:supervisores,id'],
+            'codigo_id_chamado' => ['bail', 'required', 'string', 'regex:'.CodigoChamado::FORMATO_TKT],
+            'supervisor_id' => ['required_without:supervisor_nome', 'prohibits:supervisor_nome', 'nullable', 'integer', 'exists:supervisores,id'],
+            'supervisor_nome' => ['required_without:supervisor_id', 'nullable', 'string', 'max:255', 'regex:/[\p{L}\p{N}]/u'],
+            'nome_planilha' => ['nullable', 'string', 'max:255'],
             'itens' => ['required', 'array', 'min:1'],
-            'itens.*.linha_planilha' => ['required', 'integer', 'min:1'],
+            'itens.*.linha_planilha' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'itens.*.matricula' => ['required', 'string', 'max:255'],
             'itens.*.celula' => ['nullable', 'string', 'max:255'],
             'itens.*.data_atividade' => ['required', 'date_format:Y-m-d'],
-            'itens.*.hora_inicio' => ['required', 'string', 'regex:'.self::REGEX_HORA],
-            'itens.*.hora_fim' => ['required', 'string', 'regex:'.self::REGEX_HORA],
-            'itens.*.atividade_id' => ['required', 'integer', 'exists:catalogo_atividades,id'],
-            'itens.*.motivo_ajuste' => ['nullable', 'string'],
+            'itens.*.hora_inicio' => ['required_with:itens.*.hora_fim', 'nullable', 'string', 'regex:'.self::REGEX_HORA],
+            'itens.*.hora_fim' => ['required_with:itens.*.hora_inicio', 'nullable', 'string', 'regex:'.self::REGEX_HORA],
+            'itens.*.atividade_id' => ['nullable', 'integer', 'exists:catalogo_atividades,id'],
+            'itens.*.motivo_ajuste' => ['required', 'string'],
         ];
     }
 
@@ -42,16 +45,21 @@ final class StoreLoteRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'itens.*.matricula.required' => 'Matrícula obrigatória: linhas sem matrícula não são importadas.',
+            'codigo_id_chamado.required' => 'Informe o TKT do chamado.',
+            'codigo_id_chamado.regex' => 'Informe tkt- seguido de 9 números. Exemplo tkt-123456789.',
+            'supervisor_nome.required_without' => 'Informe o nome do supervisor.',
+            'supervisor_nome.regex' => 'Informe um nome de supervisor válido.',
+            'itens.*.matricula.required' => 'Informe a matrícula.',
             'itens.*.linha_planilha.required' => 'Informe a linha da planilha.',
+            'itens.*.linha_planilha.max' => 'O número da linha deve ser menor ou igual a 2147483647.',
             'itens.*.data_atividade.required' => 'Data da atividade obrigatória.',
             'itens.*.data_atividade.date_format' => 'Data da atividade deve estar no formato AAAA-MM-DD.',
-            'itens.*.hora_inicio.required' => 'Hora de início obrigatória.',
+            'itens.*.hora_inicio.required_with' => 'Informe a hora de início para completar o intervalo.',
             'itens.*.hora_inicio.regex' => 'Hora de início inválida (use HH:MM).',
-            'itens.*.hora_fim.required' => 'Hora de fim obrigatória.',
+            'itens.*.hora_fim.required_with' => 'Informe a hora de fim para completar o intervalo.',
             'itens.*.hora_fim.regex' => 'Hora de fim inválida (use HH:MM).',
-            'itens.*.atividade_id.required' => 'Atividade obrigatória.',
             'itens.*.atividade_id.exists' => 'Atividade inexistente no catálogo.',
+            'itens.*.motivo_ajuste.required' => 'Informe o motivo da pausa.',
         ];
     }
 
@@ -68,7 +76,7 @@ final class StoreLoteRequest extends FormRequest
                 }
                 $inicio = $item['hora_inicio'] ?? null;
                 $fim = $item['hora_fim'] ?? null;
-                if (is_string($inicio) && is_string($fim) && substr($fim, 0, 5) < substr($inicio, 0, 5)) {
+                if (is_string($inicio) && is_string($fim) && str_pad($fim, 8, ':00') < str_pad($inicio, 8, ':00')) {
                     $v->errors()->add("itens.$i.hora_fim", 'A hora de fim não pode ser anterior à hora de início.');
                 }
             }
@@ -77,7 +85,7 @@ final class StoreLoteRequest extends FormRequest
 
     public function paraInput(): RegistrarLoteInput
     {
-        /** @var array{codigo_id_chamado: string, supervisor_id: int|string, itens: list<array<string, mixed>>} $dados */
+        /** @var array{codigo_id_chamado: string, supervisor_id?: int|string|null, supervisor_nome?: string, nome_planilha?: ?string, itens: list<array<string, mixed>>} $dados */
         $dados = $this->validated();
 
         $itens = array_map(static fn (array $i): ItemInput => new ItemInput(
@@ -85,13 +93,18 @@ final class StoreLoteRequest extends FormRequest
             (string) $i['matricula'],
             isset($i['celula']) ? (string) $i['celula'] : null,
             (string) $i['data_atividade'],
-            (string) $i['hora_inicio'],
-            (string) $i['hora_fim'],
-            (int) $i['atividade_id'],
-            isset($i['motivo_ajuste']) ? (string) $i['motivo_ajuste'] : null,
+            isset($i['hora_inicio']) ? (string) $i['hora_inicio'] : null,
+            isset($i['hora_fim']) ? (string) $i['hora_fim'] : null,
+            isset($i['atividade_id']) ? (int) $i['atividade_id'] : null,
+            (string) $i['motivo_ajuste'],
         ), $dados['itens']);
 
-        return new RegistrarLoteInput($dados['codigo_id_chamado'], (int) $dados['supervisor_id'], $itens);
+        return new RegistrarLoteInput(
+            strtolower($dados['codigo_id_chamado']),
+            isset($dados['supervisor_id']) ? (int) $dados['supervisor_id'] : $dados['supervisor_nome'],
+            $itens,
+            $dados['nome_planilha'] ?? null,
+        );
     }
 
     /**
@@ -119,7 +132,7 @@ final class StoreLoteRequest extends FormRequest
         }
 
         throw new HttpResponseException(response()->json([
-            'message' => $erros === [] ? 'Dados do lote inválidos.' : 'O lote contém linhas inválidas; nada foi gravado.',
+            'message' => $erros === [] ? 'Dados do chamado inválidos.' : 'Planilha inválida. Corrija as linhas indicadas.',
             'erros' => $erros,
             'total_rejeitado' => count($rejeitadas),
             'errors' => $validator->errors()->messages(),

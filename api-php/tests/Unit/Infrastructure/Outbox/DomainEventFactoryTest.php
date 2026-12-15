@@ -6,7 +6,9 @@ use App\Domain\Events\DomainEvent;
 use App\Infrastructure\Factories\DomainEventFactory;
 use App\Infrastructure\Outbox\RehydratedDomainEvent;
 use App\Infrastructure\Persistence\Eloquent\OutboxEventModel;
-uses(Tests\TestCase::class);
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 it('rehidrata evento do outbox sem perder metadados ou payload', function (): void {
     $row = new OutboxEventModel([
@@ -18,7 +20,7 @@ it('rehidrata evento do outbox sem perder metadados ou payload', function (): vo
         'occurred_at' => '2026-12-06T03:20:00+00:00',
     ]);
 
-    $event = (new DomainEventFactory())->fromOutboxRow($row);
+    $event = (new DomainEventFactory)->fromOutboxRow($row);
 
     expect($event)
         ->toBeInstanceOf(DomainEvent::class)
@@ -40,7 +42,7 @@ it('usa versão um no evento de lote registrado', function (): void {
         'occurred_at' => '2026-12-06T03:20:00+00:00',
     ]);
 
-    $event = (new DomainEventFactory())->fromOutboxRow($row);
+    $event = (new DomainEventFactory)->fromOutboxRow($row);
 
     expect($event)->toBeInstanceOf(RehydratedDomainEvent::class)
         ->and($event->versao())->toBe(1)
@@ -57,6 +59,6 @@ it('rejeita tipo de evento sem projeção', function (): void {
         'occurred_at' => '2026-12-06T03:20:00+00:00',
     ]);
 
-    expect(fn () => (new DomainEventFactory())->fromOutboxRow($row))
-        ->toThrow(\InvalidArgumentException::class);
+    expect(fn () => (new DomainEventFactory)->fromOutboxRow($row))
+        ->toThrow(InvalidArgumentException::class);
 });

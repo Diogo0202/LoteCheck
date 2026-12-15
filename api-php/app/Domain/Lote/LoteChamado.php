@@ -19,6 +19,7 @@ final readonly class LoteChamado
         public DateTimeImmutable $dataRegistro,
         public int $criadoPor,
         public array $itens,
+        public ?string $nomePlanilha = null,
     ) {
         if ($itens === []) {
             throw new ValorInvalidoException('O lote precisa ter ao menos um item.');
@@ -35,8 +36,9 @@ final readonly class LoteChamado
         DateTimeImmutable $dataRegistro,
         int $criadoPor,
         array $itens,
+        ?string $nomePlanilha = null,
     ): self {
-        return new self($id, $codigo, $supervisorId, $dataRegistro, $criadoPor, $itens);
+        return new self($id, $codigo, $supervisorId, $dataRegistro, $criadoPor, $itens, $nomePlanilha);
     }
 
     /**
@@ -53,6 +55,11 @@ final readonly class LoteChamado
             $itens[] = $item->comId($itemIds[$i]);
         }
 
-        return new self($loteId, $this->codigo, $this->supervisorId, $this->dataRegistro, $this->criadoPor, $itens);
+        return new self($loteId, $this->codigo, $this->supervisorId, $this->dataRegistro, $this->criadoPor, $itens, $this->nomePlanilha);
+    }
+
+    public function totalMatriculas(): int
+    {
+        return count(array_unique(array_map(static fn (ItemChamado $item): string => $item->matricula, $this->itens)));
     }
 }

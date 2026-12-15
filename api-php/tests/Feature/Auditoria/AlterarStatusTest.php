@@ -15,7 +15,7 @@ beforeEach(function (): void {
     $this->catalogo = semearCatalogo($this);
     $this->analista = User::factory()->analista()->create();
     $this->actingAs($this->analista, 'sanctum')
-        ->postJson('/api/lotes', payloadLote($this->catalogo, 'CH-AUD', 2))
+        ->postJson('/api/lotes', payloadLote($this->catalogo, 'tkt-000001007', 2))
         ->assertCreated();
     $this->itemId = (int) ItemChamadoModel::query()->orderBy('id')->value('id');
 });
