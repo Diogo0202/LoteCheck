@@ -18,7 +18,7 @@ trait RefreshTestDatabase
 
         if ($connection->getDriverName() !== 'pgsql'
             || $connection->getConfig('host') !== 'postgres-test'
-            || $connection->getDatabaseName() !== 'lotecheck_test'
+            || preg_match('/^lotecheck_test(_[a-z0-9]+)?$/', (string) $connection->getDatabaseName()) !== 1
             || $connection->getConfig('username') !== 'lotecheck_test') {
             throw new RuntimeException(
                 'A suíte exige o PostgreSQL isolado postgres-test/lotecheck_test. Verifique a configuração e o cache do Laravel.',
