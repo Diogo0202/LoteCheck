@@ -9,8 +9,7 @@ use App\Infrastructure\Crypto\HybridCrypto;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response as HttpResponse;
-use Symfony\Component\HttpFoundation\ParameterBag;
+use Symfony\Component\HttpFoundation\InputBag;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -73,12 +72,11 @@ final readonly class EncryptApiTraffic
 
     private function decryptRequest(Request $request, string $content): void
     {
-        /** @var array<string, mixed> $envelope */
         $envelope = json_decode($content, true, flags: JSON_THROW_ON_ERROR);
         if (! is_array($envelope)) {
             throw CryptoException::invalidEnvelope();
         }
-
+        /** @var array<string, mixed> $envelope */
         $context = $this->context($request, 'request');
         $plaintext = $request->isMethod('POST') && $request->routeIs('lotes.store')
             ? $this->crypto->decryptRsa('rsa-xlsx', $envelope, $context, 'c2s')
@@ -89,7 +87,7 @@ final readonly class EncryptApiTraffic
         }
 
         $request->headers->set('CONTENT_TYPE', 'application/json');
-        $request->setJson(new ParameterBag($decoded));
+        $request->setJson(new InputBag($decoded));
         $request->request->replace($decoded);
     }
 
@@ -98,7 +96,7 @@ final readonly class EncryptApiTraffic
         return $kind.':'.$request->getMethod().':'.$request->getRequestUri();
     }
 
-    private function error(string $message, int $status): HttpResponse
+    private function error(string $message, int $status): JsonResponse
     {
         return response()->json(['message' => $message], $status);
     }

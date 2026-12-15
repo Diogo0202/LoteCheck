@@ -16,6 +16,9 @@ export type CryptoEnvelope = {
 };
 export type RecipientKeyPair = { publicKey: string; privateKey: CryptoKey; kid: string };
 
+/** Bytes sobre um ArrayBuffer comum: é o que a WebCrypto aceita como BufferSource no lib do TS 5.7+. */
+type Bytes = Uint8Array<ArrayBuffer>;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const MAX_PLAINTEXT_BYTES = 16 * 1024 * 1024;
@@ -126,7 +129,7 @@ export function encodeBase64Url(value: ArrayBuffer | Uint8Array): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
 }
 
-export function decodeBase64Url(value: string): Uint8Array {
+export function decodeBase64Url(value: string): Bytes {
   if (!/^[A-Za-z0-9_-]*$/u.test(value) || value.length % 4 === 1) throw new Error("Envelope criptográfico inválido.");
   const binary = atob(value.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - value.length % 4) % 4));
   const decoded = Uint8Array.from(binary, (character) => character.charCodeAt(0));
@@ -141,33 +144,33 @@ function subtle(): SubtleCrypto {
   return globalThis.crypto.subtle;
 }
 
-function bytes(value: string | Uint8Array): Uint8Array {
-  return typeof value === "string" ? encoder.encode(value) : value;
+function bytes(value: string | Uint8Array): Bytes {
+  return typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
 }
 
-function randomBytes(length: number): Uint8Array {
+function randomBytes(length: number): Bytes {
   const value = new Uint8Array(length);
   globalThis.crypto.getRandomValues(value);
 
   return value;
 }
 
-async function importAes(raw: ArrayBuffer | Uint8Array): Promise<CryptoKey> {
+async function importAes(raw: ArrayBuffer | Bytes): Promise<CryptoKey> {
   return subtle().importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-async function deriveAes(shared: ArrayBuffer, kid: string, rid: Uint8Array, salt: Uint8Array, context: string, direction: CryptoDirection, epk: Uint8Array): Promise<CryptoKey> {
+async function deriveAes(shared: ArrayBuffer, kid: string, rid: Bytes, salt: Bytes, context: string, direction: CryptoDirection, epk: Bytes): Promise<CryptoKey> {
   const material = await subtle().importKey("raw", shared, "HKDF", false, ["deriveKey"]);
   const info = packValues(["lotecheck/v1", kid, rid, context, direction, await sha256(epk)]);
 
   return subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt, info }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 
-async function makeAad(suite: string, kid: string, rid: Uint8Array, context: string, direction: CryptoDirection, artifact: Uint8Array, salt = new Uint8Array()): Promise<Uint8Array> {
+async function makeAad(suite: string, kid: string, rid: Bytes, context: string, direction: CryptoDirection, artifact: Bytes, salt: Bytes = new Uint8Array()): Promise<Bytes> {
   return packValues(["lotecheck/v1", suite, kid, rid, context, direction, await sha256(artifact), salt]);
 }
 
-function packValues(values: Array<string | Uint8Array>): Uint8Array {
+function packValues(values: Array<string | Bytes>): Bytes {
   const parts = values.map((value) => {
     const data = bytes(value);
     const length = new Uint8Array(4);
@@ -185,7 +188,7 @@ function packValues(values: Array<string | Uint8Array>): Uint8Array {
   return result;
 }
 
-function envelope(suite: string, kid: string, rid: Uint8Array, iv: Uint8Array, encrypted: Uint8Array, extra: Record<string, Uint8Array>): CryptoEnvelope {
+function envelope(suite: string, kid: string, rid: Bytes, iv: Bytes, encrypted: Bytes, extra: Record<string, Bytes>): CryptoEnvelope {
   const ciphertext = encrypted.slice(0, -16);
   const tag = encrypted.slice(-16);
   const result: CryptoEnvelope = {
@@ -206,7 +209,7 @@ function envelope(suite: string, kid: string, rid: Uint8Array, iv: Uint8Array, e
   return result;
 }
 
-function decodeEnvelope(value: CryptoEnvelope, suite: string, extra: string[]): Omit<CryptoEnvelope, "rid" | "iv" | "ciphertext" | "tag" | "wrapped_key" | "salt" | "epk"> & { rid: Uint8Array; iv: Uint8Array; ciphertext: Uint8Array; tag: Uint8Array; wrapped_key?: Uint8Array; salt?: Uint8Array; epk?: Uint8Array } {
+function decodeEnvelope(value: CryptoEnvelope, suite: string, extra: string[]): Omit<CryptoEnvelope, "rid" | "iv" | "ciphertext" | "tag" | "wrapped_key" | "salt" | "epk"> & { rid: Bytes; iv: Bytes; ciphertext: Bytes; tag: Bytes; wrapped_key?: Bytes; salt?: Bytes; epk?: Bytes } {
   const required = ["v", "suite", "kid", "rid", "iv", "ciphertext", "tag", ...extra].sort();
   const actual = Object.keys(value).sort();
   if (JSON.stringify(actual) !== JSON.stringify(required) || value.v !== 1 || value.suite !== suite || !/^[A-Za-z0-9._:-]{1,128}$/u.test(value.kid)) {
@@ -227,7 +230,7 @@ function decodeEnvelope(value: CryptoEnvelope, suite: string, extra: string[]): 
   return parts as never;
 }
 
-async function decryptAes(parts: { rid: Uint8Array; iv: Uint8Array; ciphertext: Uint8Array; tag: Uint8Array }, aes: CryptoKey, aad: Uint8Array): Promise<Uint8Array> {
+async function decryptAes(parts: { rid: Bytes; iv: Bytes; ciphertext: Bytes; tag: Bytes }, aes: CryptoKey, aad: Bytes): Promise<Bytes> {
   const encrypted = concat(parts.ciphertext, parts.tag);
   const plaintext = await subtle().decrypt({ name: "AES-GCM", iv: parts.iv, additionalData: aad, tagLength: 128 }, aes, encrypted);
   if (plaintext.byteLength > MAX_PLAINTEXT_BYTES) throw new Error("Envelope criptográfico inválido.");
@@ -235,7 +238,7 @@ async function decryptAes(parts: { rid: Uint8Array; iv: Uint8Array; ciphertext: 
   return new Uint8Array(plaintext);
 }
 
-function concat(...values: Uint8Array[]): Uint8Array {
+function concat(...values: Bytes[]): Bytes {
   const result = new Uint8Array(values.reduce((total, value) => total + value.length, 0));
   let offset = 0;
   for (const value of values) {
@@ -246,7 +249,7 @@ function concat(...values: Uint8Array[]): Uint8Array {
   return result;
 }
 
-async function sha256(value: Uint8Array): Promise<Uint8Array> {
+async function sha256(value: Bytes): Promise<Bytes> {
   return new Uint8Array(await subtle().digest("SHA-256", value));
 }
 

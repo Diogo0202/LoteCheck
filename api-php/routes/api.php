@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\CatalogoController;
-use App\Http\Controllers\CryptoPublicKeysController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportarLoteController;
 use App\Http\Controllers\HistoricoSupervisorController;
@@ -13,10 +12,8 @@ use App\Http\Controllers\ItemStatusController;
 use App\Http\Controllers\LoteController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/crypto/public-keys', CryptoPublicKeysController::class)->name('crypto.public');
-
 // Frente D — autenticação (Sanctum SPA) e catálogos.
-Route::post('/login', [AuthController::class, 'login'])->name('login');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login');
 
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');

@@ -336,3 +336,23 @@ cd web-next && npm run build && npm run lint
 
 **Assinatura:** Refactor Cleaner Agent  
 **Próxima revisão:** Após execução da Fase 1
+
+---
+
+## 8. [2026-12-14] Envelope criptografico experimental fora do caminho normal (SEC-08)
+
+**Decisao (14/12/2026):** o HTTPS atende a politica de transporte; o envelope hibrido (RSA/ECC) nao e mais exigido no trafego da API.
+
+### Desligado
+- [x] `bootstrap/app.php`: removido `$middleware->appendToGroup('api', \App\Http\Middleware\EncryptApiTraffic::class)`.
+- [x] `routes/api.php`: removida a rota `GET /api/crypto/public-keys` (`crypto.public`) e o import de `CryptoPublicKeysController`. A URL agora responde 404.
+
+### Mantido no repositorio (nao apagado)
+- `app/Http/Middleware/EncryptApiTraffic.php`, `app/Http/Controllers/CryptoPublicKeysController.php`, `app/Infrastructure/Crypto/**` e os bindings em `AppServiceProvider::register()` (usados pelos testes isolados).
+- `tests/Feature/Crypto/ApiEncryptionTest.php` agora registra o middleware em rotas exclusivas de teste (`/_teste/...`); nenhum teste foi apagado e foram somados testes de 404 e de resposta JSON comum.
+- Correcoes no codigo isolado: `EncryptApiTraffic::error()` devolve `JsonResponse`; `HybridCrypto` ganhou `publicKeyToBase64Url()`, `publicKeyFromBase64Url()` e o parametro opcional de chave privada em `decryptEcc()`.
+
+### Como reverter
+1. Em `bootstrap/app.php`, dentro de `withMiddleware`, adicionar `$middleware->appendToGroup('api', \App\Http\Middleware\EncryptApiTraffic::class);`.
+2. Em `routes/api.php`, reimportar `App\Http\Controllers\CryptoPublicKeysController` e adicionar `Route::get('/crypto/public-keys', CryptoPublicKeysController::class)->name('crypto.public');`.
+3. Ajustar `CRYPTO_API_REQUIRED` conforme a politica e remover/atualizar os testes que esperam 404 e JSON comum.

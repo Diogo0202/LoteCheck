@@ -88,6 +88,9 @@ final readonly class HybridCrypto
             throw new CryptoException('Não foi possível gerar a chave efêmera.');
         }
         $details = openssl_pkey_get_details($ephemeral);
+        if ($details === false || ! is_string($details['key'] ?? null)) {
+            throw new CryptoException('Não foi possível ler a chave efêmera.');
+        }
         $epk = $this->pemToDer($details['key']);
         $shared = openssl_pkey_derive($public, $ephemeral, 32);
         if ($shared === false) {
@@ -107,14 +110,23 @@ final readonly class HybridCrypto
         return $this->envelope(self::ECC_SUITE, $recipient['kid'], $rid, $iv, $ciphertext, $tag, ['salt' => $salt, 'epk' => $epk]);
     }
 
-    /** @param array<string, mixed> $envelope */
-    public function decryptEcc(string $purpose, array $envelope, string $context, string $direction): string
-    {
+    /**
+     * @param  array<string, mixed>  $envelope
+     * @param  OpenSSLAsymmetricKey|null  $recipientPrivateKey  Chave privada do destinatário; quando ausente,
+     *                                                          usa a chave da finalidade no chaveiro.
+     */
+    public function decryptEcc(
+        string $purpose,
+        array $envelope,
+        string $context,
+        string $direction,
+        ?OpenSSLAsymmetricKey $recipientPrivateKey = null,
+    ): string {
         try {
             $this->validateContext($context, $direction);
             $parts = $this->decodeEnvelope($envelope, self::ECC_SUITE, ['salt', 'epk']);
             $kid = $parts['kid'];
-            $private = $this->keys->privateKey($purpose, $kid);
+            $private = $recipientPrivateKey ?? $this->keys->privateKey($purpose, $kid);
             $details = openssl_pkey_get_details($private);
             if (($details['type'] ?? null) !== OPENSSL_KEYTYPE_EC || ($details['ec']['curve_name'] ?? null) !== 'prime256v1') {
                 throw CryptoException::invalidEnvelope();
@@ -142,6 +154,23 @@ final readonly class HybridCrypto
         return self::base64UrlEncode(hash('sha256', $der, true));
     }
 
+    /** Codifica o DER da chave pública (SPKI) em base64url, sem preenchimento. */
+    public static function publicKeyToBase64Url(string $publicKeyPem): string
+    {
+        return self::base64UrlEncode(self::pemToDerStatic($publicKeyPem));
+    }
+
+    /** Reconstrói o PEM da chave pública a partir do DER (SPKI) em base64url. */
+    public static function publicKeyFromBase64Url(string $encoded): string
+    {
+        $der = self::base64UrlDecode($encoded);
+        if (strlen($der) < 64 || strlen($der) > 1024) {
+            throw CryptoException::invalidEnvelope();
+        }
+
+        return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END PUBLIC KEY-----\n";
+    }
+
     /** @param array<string, string> $parts */
     private function decryptAes(array $parts, string $key, string $aad): string
     {
@@ -160,7 +189,10 @@ final readonly class HybridCrypto
         return hash_hkdf('sha256', $shared, 32, $info, $salt);
     }
 
-    /** @param array<string, string> $extra */
+    /**
+     * @param  array<string, string>  $extra
+     * @return array<string, int|string>
+     */
     private function envelope(string $suite, string $kid, string $rid, string $iv, string $ciphertext, string $tag, array $extra): array
     {
         $envelope = [
@@ -179,7 +211,13 @@ final readonly class HybridCrypto
         return $envelope;
     }
 
-    /** @return array{kid: string, rid: string, iv: string, ciphertext: string, tag: string, wrapped_key?: string, salt?: string, epk?: string} */
+    /**
+     * Valida o envelope e devolve os campos decodificados: kid, rid, iv, ciphertext, tag e os extras exigidos.
+     *
+     * @param  array<string, mixed>  $envelope
+     * @param  list<string>  $extra
+     * @return array<string, string>
+     */
     private function decodeEnvelope(array $envelope, string $suite, array $extra): array
     {
         $required = ['v', 'suite', 'kid', 'rid', 'iv', 'ciphertext', 'tag', ...$extra];
@@ -257,7 +295,7 @@ final readonly class HybridCrypto
 
             return $process->getOutput();
         } finally {
-            if ($temporary !== null && is_file($temporary)) {
+            if (is_string($temporary) && is_file($temporary)) {
                 unlink($temporary);
             }
         }
