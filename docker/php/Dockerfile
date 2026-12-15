@@ -9,5 +9,6 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 ENV TZ=America/Sao_Paulo
 RUN echo "date.timezone=America/Sao_Paulo" > /usr/local/etc/php/conf.d/tz.ini
+COPY conf.d/limites.ini /usr/local/etc/php/conf.d/limites.ini
 
 WORKDIR /var/www/api
