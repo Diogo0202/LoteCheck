@@ -36,5 +36,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Chaves somente de teste para a cifra por campo (não usar fora da suíte). -->
+        <env name="PROTECAO_CAMPO_KEY" value="base64:SJZsRqjmrXJHa8s0O6U+2a0X4edikz31bWnhYu/NEZA="/>
+        <env name="PROTECAO_HMAC_KEY" value="base64:YhGF6N4gchGOyfv9eyLHFPCX0m7he5VbS5HdVHsVXv4="/>
     </php>
 </phpunit>
