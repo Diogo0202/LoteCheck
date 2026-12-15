@@ -4,6 +4,4 @@ declare(strict_types=1);
 
 namespace App\Domain\Exceptions;
 
-class ValorInvalidoException extends DomainException
-{
-}
+class ValorInvalidoException extends DomainException {}

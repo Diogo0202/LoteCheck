@@ -13,8 +13,7 @@ final readonly class Intervalo
     private function __construct(
         private int $inicioSegundos,
         private int $fimSegundos,
-    ) {
-    }
+    ) {}
 
     public static function de(string $horaInicio, string $horaFim): self
     {

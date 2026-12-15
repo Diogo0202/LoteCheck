@@ -15,7 +15,7 @@ use Ramsey\Uuid\Uuid;
 abstract readonly class EventoDeItem implements DomainEvent
 {
     /**
-     * @param array<string,mixed> $payload
+     * @param  array<string,mixed>  $payload
      */
     final protected function __construct(
         private string $eventId,
@@ -24,8 +24,7 @@ abstract readonly class EventoDeItem implements DomainEvent
         private int $autorId,
         private DateTimeImmutable $occurredAt,
         private array $payload,
-    ) {
-    }
+    ) {}
 
     final public static function fromItem(ItemChamado $novo, string $loteCodigo, int $autorId, DateTimeImmutable $agora): static
     {

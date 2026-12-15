@@ -4,6 +4,4 @@ declare(strict_types=1);
 
 namespace App\Domain\Exceptions;
 
-class MotivoObrigatorioException extends DomainException
-{
-}
+class MotivoObrigatorioException extends DomainException {}

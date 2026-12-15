@@ -10,7 +10,7 @@ use DateTimeImmutable;
 final readonly class LoteChamado
 {
     /**
-     * @param list<ItemChamado> $itens
+     * @param  list<ItemChamado>  $itens
      */
     public function __construct(
         public ?int $id,
@@ -27,7 +27,7 @@ final readonly class LoteChamado
     }
 
     /**
-     * @param list<ItemChamado> $itens
+     * @param  list<ItemChamado>  $itens
      */
     public static function reconstituir(
         int $id,
@@ -42,7 +42,7 @@ final readonly class LoteChamado
     }
 
     /**
-     * @param list<int> $itemIds ids na mesma ordem dos itens
+     * @param  list<int>  $itemIds  ids na mesma ordem dos itens
      */
     public function comIds(int $loteId, array $itemIds): self
     {

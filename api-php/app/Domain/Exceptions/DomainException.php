@@ -7,6 +7,4 @@ namespace App\Domain\Exceptions;
 /**
  * Base das exceções de domínio.
  */
-class DomainException extends \DomainException
-{
-}
+class DomainException extends \DomainException {}

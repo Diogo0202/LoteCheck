@@ -12,9 +12,7 @@ final readonly class CodigoChamado
 
     private const TAMANHO_MAXIMO = 60;
 
-    private function __construct(private string $valor)
-    {
-    }
+    private function __construct(private string $valor) {}
 
     public static function de(string $valor): self
     {
@@ -25,7 +23,7 @@ final readonly class CodigoChamado
         }
 
         if (mb_strlen($limpo) > self::TAMANHO_MAXIMO) {
-            throw new ValorInvalidoException('O código do chamado excede ' . self::TAMANHO_MAXIMO . ' caracteres.');
+            throw new ValorInvalidoException('O código do chamado excede '.self::TAMANHO_MAXIMO.' caracteres.');
         }
 
         return new self($limpo);

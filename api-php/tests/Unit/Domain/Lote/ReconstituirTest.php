@@ -83,5 +83,5 @@ it('reconstitui lote com id e itens', function () {
 });
 
 it('reconstituir lote sem itens lança ValorInvalidoException', function () {
-    LoteChamado::reconstituir(1, CodigoChamado::de('L'), 1, new DateTimeImmutable(), 1, []);
+    LoteChamado::reconstituir(1, CodigoChamado::de('L'), 1, new DateTimeImmutable, 1, []);
 })->throws(ValorInvalidoException::class);

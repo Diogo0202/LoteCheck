@@ -104,7 +104,7 @@ it('comId devolve nova instância com id', function () {
 });
 
 it('LoteChamado exige ao menos um item', function () {
-    new LoteChamado(null, CodigoChamado::de('L1'), 1, new DateTimeImmutable(), 1, []);
+    new LoteChamado(null, CodigoChamado::de('L1'), 1, new DateTimeImmutable, 1, []);
 })->throws(ValorInvalidoException::class);
 
 it('LoteChamado comIds atribui ids ao lote e aos itens na ordem', function () {
@@ -127,6 +127,6 @@ it('LoteChamado comIds atribui ids ao lote e aos itens na ordem', function () {
 });
 
 it('LoteChamado comIds rejeita quantidade divergente de ids', function () {
-    $lote = new LoteChamado(null, CodigoChamado::de('L1'), 1, new DateTimeImmutable(), 1, [itemExemplo()]);
+    $lote = new LoteChamado(null, CodigoChamado::de('L1'), 1, new DateTimeImmutable, 1, [itemExemplo()]);
     $lote->comIds(1, [1, 2]);
 })->throws(ValorInvalidoException::class);
