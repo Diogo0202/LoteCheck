@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Infrastructure\Protecao\CifraDeCampo;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
@@ -21,7 +22,8 @@ function criarItemBase(?int $motivoId, bool $realizado): void
 
     DB::table('itens_chamado')->insert([
         'lote_id' => $loteId,
-        'matricula' => '123',
+        'matricula' => app(CifraDeCampo::class)->cifrar('123'),
+        'matricula_hmac' => app(CifraDeCampo::class)->indice('123'),
         'data_atividade' => '2025-01-10',
         'hora_inicio' => '08:00:00',
         'hora_fim' => '09:00:00',

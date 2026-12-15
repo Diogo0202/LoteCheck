@@ -58,7 +58,8 @@ final class AuthController extends Controller
         $totalMatriculas = DB::table('lotes_chamados as l')
             ->join('itens_chamado as i', 'i.lote_id', '=', 'l.id')
             ->where('l.criado_por', $usuario->id)
-            ->value(DB::raw('count(DISTINCT (l.id, i.matricula))'));
+            ->selectRaw('count(DISTINCT (l.id, i.matricula_hmac)) AS total')
+            ->value('total');
 
         return response()->json([
             ...(new UserResource($usuario))->resolve($request),

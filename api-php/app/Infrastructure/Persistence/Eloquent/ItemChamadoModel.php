@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence\Eloquent;
 
+use App\Infrastructure\Protecao\MatriculaCifrada;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -14,12 +15,13 @@ class ItemChamadoModel extends Model
 
     /** @var list<string> */
     protected $fillable = [
-        'lote_id', 'linha_planilha', 'matricula', 'celula', 'data_atividade',
+        'lote_id', 'linha_planilha', 'matricula', 'matricula_hmac', 'celula', 'data_atividade',
         'hora_inicio', 'hora_fim', 'atividade_id', 'motivo_ajuste', 'realizado',
         'motivo_recusa_id', 'observacao', 'versao', 'atualizado_por',
     ];
 
     protected $casts = [
+        'matricula' => MatriculaCifrada::class,
         'data_atividade' => 'date:Y-m-d',
         'realizado' => 'boolean',
         'linha_planilha' => 'integer',

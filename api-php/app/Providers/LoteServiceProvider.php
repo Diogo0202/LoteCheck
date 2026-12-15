@@ -26,6 +26,7 @@ use App\Infrastructure\Persistence\EloquentHistoricoItemQuery;
 use App\Infrastructure\Persistence\EloquentLoteRepository;
 use App\Infrastructure\Persistence\LaravelTransactionManager;
 use App\Infrastructure\Projections\FatoItemProjector;
+use App\Infrastructure\Protecao\CifraDeCampo;
 use App\Policies\ItemPolicy;
 use App\Policies\LotePolicy;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -39,6 +40,15 @@ final class LoteServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->singleton(CifraDeCampo::class, static function (): CifraDeCampo {
+            $campoKey = config('protecao.campo_key');
+            $hmacKey = config('protecao.hmac_key');
+
+            return new CifraDeCampo(
+                is_string($campoKey) ? $campoKey : null,
+                is_string($hmacKey) ? $hmacKey : null,
+            );
+        });
         $this->app->bind(LoteRepository::class, EloquentLoteRepository::class);
         $this->app->bind(EventPublisher::class, OutboxWriter::class);
         $this->app->bind(TransactionManager::class, LaravelTransactionManager::class);
@@ -49,6 +59,11 @@ final class LoteServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Em requisições HTTP, chave ausente ou inválida derruba a aplicação já na subida, não no primeiro lote.
+        if (! $this->app->runningInConsole()) {
+            $this->app->make(CifraDeCampo::class);
+        }
+
         Gate::policy(LoteChamadoModel::class, LotePolicy::class);
         Gate::policy(ItemChamadoModel::class, ItemPolicy::class);
         Event::listen(RehydratedDomainEvent::class, [FatoItemProjector::class, 'projetar']);

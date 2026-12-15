@@ -13,6 +13,7 @@ use App\Domain\Repositories\LoteRepository;
 use App\Infrastructure\Persistence\Eloquent\ItemChamadoModel;
 use App\Infrastructure\Persistence\Eloquent\ItemStatusHistoricoModel;
 use App\Infrastructure\Persistence\Eloquent\LoteChamadoModel;
+use App\Infrastructure\Protecao\CifraDeCampo;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -22,6 +23,8 @@ final class EloquentLoteRepository implements LoteRepository
     private const FORMATO_TIMESTAMPTZ = 'Y-m-d H:i:sP';
 
     private const TAMANHO_LOTE_INSERT = 500;
+
+    public function __construct(private readonly CifraDeCampo $cifra) {}
 
     public function existeCodigo(CodigoChamado $codigo): bool
     {
@@ -54,7 +57,8 @@ final class EloquentLoteRepository implements LoteRepository
             $linhas[] = [
                 'lote_id' => $loteId,
                 'linha_planilha' => $item->linhaPlanilha,
-                'matricula' => $item->matricula,
+                'matricula' => $this->cifra->cifrar($item->matricula),
+                'matricula_hmac' => $this->cifra->indice($item->matricula),
                 'celula' => $item->celula,
                 'data_atividade' => $item->dataAtividade->format('Y-m-d'),
                 'hora_inicio' => $item->intervalo?->inicio(),
@@ -168,7 +172,7 @@ final class EloquentLoteRepository implements LoteRepository
         return ItemChamado::reconstituir(
             (int) $m->getKey(),
             $this->inteiroOuNulo($m->getAttribute('linha_planilha')),
-            (string) $m->getAttribute('matricula'),
+            (string) $m->getAttribute('matricula'), // decifrada pelo cast MatriculaCifrada
             $this->textoOuNulo($m->getAttribute('celula')),
             new DateTimeImmutable((string) $m->getRawOriginal('data_atividade')),
             $inicio !== null && $fim !== null ? Intervalo::de($inicio, $fim) : null,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Events\DomainEvent;
 use App\Infrastructure\Projections\DimensaoSync;
 use App\Infrastructure\Projections\FatoItemProjector;
+use App\Infrastructure\Protecao\CifraDeCampo;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Ramsey\Uuid\Uuid;
@@ -96,7 +97,8 @@ it('projeta colaborador, motivo do ajuste, autor e data local do registro no fat
     $projetor = new FatoItemProjector(new DimensaoSync);
     $item = fn (int $id, string $matricula, ?string $celula, ?string $motivo): array => [
         'item_id' => $id,
-        'matricula' => $matricula,
+        'matricula_cifrada' => app(CifraDeCampo::class)->cifrar($matricula),
+        'matricula_hmac' => app(CifraDeCampo::class)->indice($matricula),
         'celula' => $celula,
         'motivo_ajuste' => $motivo,
         'data_atividade' => '2026-12-05',
@@ -128,7 +130,8 @@ it('projeta colaborador, motivo do ajuste, autor e data local do registro no fat
         ->get(['f.data_registro_key', 'c.matricula', 'c.celula', 'm.descricao', 'u.usuario_id']);
 
     expect($fatos->pluck('data_registro_key')->map(fn ($v) => (int) $v)->all())->toBe([20261205, 20261205, 20261205])
-        ->and($fatos->pluck('matricula')->all())->toBe(['123', '123', '456'])
+        ->and($fatos->pluck('matricula')->map(fn ($m) => app(CifraDeCampo::class)->decifrar($m))->all())->toBe(['123', '123', '456'])
+        ->and($fatos->pluck('matricula')->contains('123'))->toBeFalse()
         ->and($fatos->pluck('celula')->all())->toBe(['Célula A', 'Célula A', 'Célula B'])
         ->and($fatos->pluck('descricao')->all())->toBe(['Atraso no registro', 'Atraso no registro', null])
         ->and($fatos->pluck('usuario_id')->map(fn ($v) => (int) $v)->unique()->all())->toBe([$catalogo['autor']])

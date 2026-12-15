@@ -54,10 +54,7 @@ final class FatoItemProjector
                 $atividadeId = $this->inteiroOuNulo($item, 'atividade_id');
                 $atividadeKey = $atividadeId === null ? null : $this->dimensoes->sincronizarAtividade($atividadeId);
                 // Eventos gravados antes de o payload incluir matrícula e motivo do ajuste continuam válidos.
-                $matricula = $this->textoOuNulo($item, 'matricula');
-                $colaboradorKey = $matricula === null
-                    ? null
-                    : $this->dimensoes->sincronizarColaborador($matricula, $this->textoOuNulo($item, 'celula'));
+                $colaboradorKey = $this->sincronizarColaboradorDoItem($item);
                 $motivoAjusteKey = $this->dimensoes->sincronizarMotivoAjuste($this->textoOuNulo($item, 'motivo_ajuste'));
                 $versaoInicial = $this->inteiro($item, 'versao');
                 $estadoMaisRecente = DB::selectOne(<<<'SQL'
@@ -115,6 +112,31 @@ final class FatoItemProjector
                 ]);
             }
         });
+    }
+
+    /**
+     * A matrícula chega cifrada, com o índice HMAC; o texto claro nunca entra no DW.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private function sincronizarColaboradorDoItem(array $item): ?int
+    {
+        if (array_key_exists('matricula', $item)) {
+            throw new InvalidArgumentException(
+                'Payload inválido: matrícula em claro não é aceita; reexecute a migration cifrar_matricula.',
+            );
+        }
+
+        $cifrada = $this->textoOuNulo($item, 'matricula_cifrada');
+        $indice = $this->textoOuNulo($item, 'matricula_hmac');
+        if ($cifrada === null && $indice === null) {
+            return null;
+        }
+        if ($cifrada === null || $indice === null) {
+            throw new InvalidArgumentException('Payload inválido: matricula_cifrada e matricula_hmac devem vir juntas.');
+        }
+
+        return $this->dimensoes->sincronizarColaborador($cifrada, $indice, $this->textoOuNulo($item, 'celula'));
     }
 
     private function projetarStatus(DomainEvent $evento): void

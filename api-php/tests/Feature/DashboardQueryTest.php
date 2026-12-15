@@ -9,6 +9,7 @@ use App\Infrastructure\Outbox\RehydratedDomainEvent;
 use App\Infrastructure\Persistence\DashboardQuery;
 use App\Infrastructure\Persistence\DashboardQueryBuilder;
 use App\Infrastructure\Projections\FatoItemProjector;
+use App\Infrastructure\Protecao\CifraDeCampo;
 use App\Models\User;
 use Database\Seeders\CatalogoSeeder;
 use Illuminate\Support\Facades\DB;
@@ -125,7 +126,8 @@ it('conta matrículas por chamado e classifica as solicitações pela data local
         foreach ($itens as [$matricula, $motivo]) {
             $linhas[] = [
                 'item_id' => $proximoItem++,
-                'matricula' => $matricula,
+                'matricula_cifrada' => app(CifraDeCampo::class)->cifrar($matricula),
+                'matricula_hmac' => app(CifraDeCampo::class)->indice($matricula),
                 'celula' => null,
                 'motivo_ajuste' => $motivo,
                 'data_atividade' => '2026-11-20',

@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
+use stdClass;
 
 final class ListagemLotesQuery
 {
@@ -16,7 +17,7 @@ final class ListagemLotesQuery
     public function listar(): array
     {
         $matriculas = DB::table('itens_chamado as i')
-            ->selectRaw('count(DISTINCT i.matricula)')
+            ->selectRaw('count(DISTINCT i.matricula_hmac)')
             ->whereColumn('i.lote_id', 'l.id');
 
         $lotes = DB::table('lotes_chamados as l')
@@ -28,16 +29,23 @@ final class ListagemLotesQuery
             ->orderByDesc('l.id')
             ->paginate(self::POR_PAGINA);
 
-        return [
-            'data' => array_map(static fn (object $lote): array => [
+        /** @var list<array<string, mixed>> $dados */
+        $dados = [];
+        foreach ($lotes->items() as $lote) {
+            /** @var stdClass $lote */
+            $dados[] = [
                 'id' => (int) $lote->id,
                 'codigo_id_chamado' => $lote->codigo_id_chamado,
-                'data_registro' => (new DateTimeImmutable($lote->data_registro))->format(DateTimeInterface::ATOM),
+                'data_registro' => (new DateTimeImmutable((string) $lote->data_registro))->format(DateTimeInterface::ATOM),
                 'nome_planilha' => $lote->nome_planilha,
                 'supervisor' => $lote->supervisor,
                 'autor' => $lote->autor,
                 'total_matriculas' => (int) $lote->total_matriculas,
-            ], $lotes->items()),
+            ];
+        }
+
+        return [
+            'data' => $dados,
             'meta' => [
                 'pagina' => $lotes->currentPage(),
                 'ultima_pagina' => $lotes->lastPage(),

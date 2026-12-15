@@ -72,24 +72,26 @@ final class DimensaoSync
     /**
      * SCD tipo 1: a célula mais recente informada substitui a anterior; célula vazia não apaga a conhecida.
      */
-    public function sincronizarColaborador(string $matricula, ?string $celula): int
+    public function sincronizarColaborador(string $matriculaCifrada, string $matriculaHmac, ?string $celula): int
     {
-        $matricula = trim($matricula);
-        if ($matricula === '') {
-            throw new InvalidArgumentException('A matrícula do colaborador não pode ser vazia.');
+        if (trim($matriculaCifrada) === '') {
+            throw new InvalidArgumentException('A matrícula cifrada do colaborador não pode ser vazia.');
+        }
+        if (preg_match('/^[0-9a-f]{64}$/', $matriculaHmac) !== 1) {
+            throw new InvalidArgumentException('O índice da matrícula deve ser um HMAC-SHA256 em hexadecimal.');
         }
         $celula = $celula === null || trim($celula) === '' ? null : trim($celula);
 
         $result = DB::selectOne(<<<'SQL'
-            INSERT INTO dw.dim_colaborador (matricula, celula)
-            VALUES (?, ?)
-            ON CONFLICT (matricula) DO UPDATE
+            INSERT INTO dw.dim_colaborador (matricula, matricula_hmac, celula)
+            VALUES (?, ?, ?)
+            ON CONFLICT (matricula_hmac) DO UPDATE
                 SET celula = coalesce(EXCLUDED.celula, dw.dim_colaborador.celula)
             RETURNING colaborador_key
-        SQL, [$matricula, $celula]);
+        SQL, [$matriculaCifrada, $matriculaHmac, $celula]);
 
         if ($result === null) {
-            throw new RuntimeException("Não foi possível sincronizar o colaborador {$matricula}.");
+            throw new RuntimeException('Não foi possível sincronizar o colaborador.');
         }
 
         return (int) $result->colaborador_key;
