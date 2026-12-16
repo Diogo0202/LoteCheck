@@ -75,7 +75,7 @@ return [
 
         'seguranca' => [
             'driver' => 'daily',
-            'path' => storage_path('logs/seguranca.log'),
+            'path' => env('LOG_SEGURANCA_PATH', storage_path('logs/seguranca.log')),
             'level' => 'info',
             'days' => 90,
             'replace_placeholders' => true,
