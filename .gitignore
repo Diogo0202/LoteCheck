@@ -7,3 +7,4 @@ api-php/.env
 api-php/storage/*.key
 /storage/crypto/
 api-php/phpunit.agente-*.xml
+/graphify-out/
