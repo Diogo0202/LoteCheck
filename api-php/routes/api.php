@@ -27,6 +27,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/lotes', [LoteController::class, 'index'])->name('lotes.index');
     Route::post('/lotes', [LoteController::class, 'store'])->name('lotes.store');
     Route::get('/lote', [LoteController::class, 'show'])->name('lotes.por-codigo');
+    Route::get('/lote/export.xlsx', ExportarLoteController::class)->name('lotes.export.por-codigo');
     Route::get('/lotes/{codigo}/export.xlsx', ExportarLoteController::class)->name('lotes.export');
     Route::get('/lotes/{codigo}', [LoteController::class, 'show'])->where('codigo', '.+')->name('lotes.show');
     Route::patch('/itens/{id}/status', [ItemStatusController::class, 'update'])->whereNumber('id')->name('itens.status');

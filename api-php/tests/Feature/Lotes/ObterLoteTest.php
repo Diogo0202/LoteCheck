@@ -49,6 +49,10 @@ it('consulta um lote antigo com barra no código', function (string $codigoLegad
         ->assertOk()
         ->assertJsonPath('data.codigo_id_chamado', $codigoLegado)
         ->assertJsonCount(1, 'data.itens');
+
+    $this->get('/api/lote/export.xlsx?codigo='.rawurlencode($codigoLegado))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 })->with([
     'código no caminho' => ['OS/2026-001', '/api/lotes/'],
     'código que coincide com uma rota' => ['OS/export.xlsx', '/api/lote?codigo='],

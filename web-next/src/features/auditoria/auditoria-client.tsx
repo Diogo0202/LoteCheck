@@ -170,7 +170,7 @@ export function AuditoriaClient({ codigo }: { codigo: string }) {
             <p className="mt-2 break-words text-sm text-muted-foreground">Registrado em {dataPtBr(lote.data_registro)}{lote.nome_planilha && ` · ${lote.nome_planilha}`}</p>
           </div>
         </div>
-        <a href={`/api/lotes/${encodeURIComponent(lote.codigo_id_chamado)}/export.xlsx`} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:self-auto">
+        <a href={`/api/lote/export.xlsx?codigo=${encodeURIComponent(lote.codigo_id_chamado)}`} className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:self-auto">
           <Download aria-hidden="true" className="size-4" />Exportar XLSX
         </a>
       </div>
