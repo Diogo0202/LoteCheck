@@ -94,6 +94,19 @@ final class FatoItemProjector
                         duracao_min = EXCLUDED.duracao_min,
                         flag_menor_5min = EXCLUDED.flag_menor_5min
                     WHERE dw.fato_item_chamado.versao < EXCLUDED.versao
+                        -- Corrige um fato legado sem colaborador apenas se a origem confirmar o lote.
+                        OR (
+                            dw.fato_item_chamado.versao = EXCLUDED.versao
+                            AND dw.fato_item_chamado.colaborador_key IS NULL
+                            AND EXCLUDED.colaborador_key IS NOT NULL
+                            AND dw.fato_item_chamado.lote_codigo <> EXCLUDED.lote_codigo
+                            AND EXISTS (
+                                SELECT 1
+                                FROM public.itens_chamado i
+                                JOIN public.lotes_chamados l ON l.id = i.lote_id
+                                WHERE i.id = EXCLUDED.item_id AND l.codigo_id_chamado = EXCLUDED.lote_codigo
+                            )
+                        )
                 SQL, [
                     $itemId,
                     $loteCodigo,
