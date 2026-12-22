@@ -1,0 +1,9 @@
+route:
+  receiver: sem-envio
+  group_by: [ambiente, alertname]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: sem-envio

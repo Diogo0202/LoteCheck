@@ -19,6 +19,8 @@ return [
 
     'default' => env('DB_CONNECTION', 'sqlite'),
 
+    'worker_username' => env('DB_WORKER_USERNAME'),
+
     /*
     |--------------------------------------------------------------------------
     | Database Connections

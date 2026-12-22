@@ -1,0 +1,138 @@
+groups:
+  - name: lotecheck-outbox
+    rules:
+      - alert: LoteCheckExporterIndisponivel
+        expr: up{job="lotecheck"} == 0 or absent(up{job="lotecheck"})
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Coletor de métricas indisponível
+          description: Verifique o serviço metrics-exporter e a conexão do Prometheus.
+      - alert: LoteCheckColetaOutboxParada
+        expr: |
+          ((time() - lotecheck_outbox_collected_timestamp_seconds > 60) and on(job, instance) up{job="lotecheck"} == 1)
+          or (absent(lotecheck_outbox_collected_timestamp_seconds{job="lotecheck"}) and on(job) up{job="lotecheck"} == 1)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Coleta do outbox sem atualização
+          description: Verifique se o worker está em execução e se o healthcheck publica métricas.
+      - alert: LoteCheckWorkerInativo
+        expr: |
+          (lotecheck_outbox_last_poll_timestamp_seconds == 0
+          or time() - lotecheck_outbox_last_poll_timestamp_seconds > lotecheck_outbox_heartbeat_limit_seconds)
+          and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: Worker do outbox sem atividade
+          description: O último ciclo do relay ultrapassou o limite de atividade.
+      - alert: LoteCheckBancoOutboxIndisponivel
+        expr: lotecheck_outbox_database_available == 0 and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Falha na consulta do outbox
+          description: Verifique a disponibilidade do PostgreSQL e a conexão do worker.
+      - alert: LoteCheckOutboxAtrasado
+        expr: (lotecheck_outbox_lag_seconds > lotecheck_outbox_lag_limit_seconds) and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Eventos pendentes com atraso
+          description: O evento mais antigo está pendente há {{ $value | humanizeDuration }}.
+      - alert: LoteCheckOutboxFilaAlta
+        expr: (lotecheck_outbox_pending > lotecheck_outbox_backlog_limit) and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fila do outbox acima do limite
+          description: Existem {{ $value }} eventos aguardando projeção.
+      - alert: LoteCheckOutboxTabelaAlta
+        expr: lotecheck_outbox_events > 100000 and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Tabela outbox acima de 100 mil registros
+          description: Confira a política de retenção e a capacidade do banco.
+      - alert: LoteCheckOutboxCrescimentoRapido
+        expr: delta(lotecheck_outbox_events[5m]) / 5 > 1000 and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Crescimento acelerado do outbox
+          description: A tabela cresce mais de mil registros por minuto.
+      - alert: LoteCheckOutboxFalhasPendentes
+        expr: lotecheck_outbox_failed_pending > 0 and (time() - lotecheck_outbox_collected_timestamp_seconds <= 60)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Eventos com falhas de projeção
+          description: Existem {{ $value }} eventos pendentes que já falharam.
+      - alert: LoteCheckArquivoMetricasIlegivel
+        expr: node_textfile_scrape_error{job="lotecheck"} > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Falha na leitura das métricas do LoteCheck
+          description: Verifique o arquivo publicado pelo healthcheck do worker.
+  - name: lotecheck-backup
+    rules:
+      - alert: LoteCheckBackupFalhou
+        expr: lotecheck_backup_last_result == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: Último backup falhou
+          description: Confira os logs do backup e repita a operação.
+      - alert: LoteCheckBackupAtrasado
+        expr: |
+          (lotecheck_backup_last_success_timestamp_seconds > 0 and time() - lotecheck_backup_last_success_timestamp_seconds > 93600)
+          or ((time() - lotecheck_monitoring_initialized_timestamp_seconds > 93600)
+              unless (lotecheck_backup_last_success_timestamp_seconds > 0))
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backup válido ausente há mais de 26 horas
+          description: Verifique a execução diária e a disponibilidade do armazenamento.
+      - alert: LoteCheckRestauracaoFalhou
+        expr: lotecheck_restore_last_result == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: Último teste de restauração falhou
+          description: Confira a integridade do arquivo e a restauração no banco isolado.
+      - alert: LoteCheckRestauracaoAtrasada
+        expr: |
+          (lotecheck_restore_last_success_timestamp_seconds > 0 and time() - lotecheck_restore_last_success_timestamp_seconds > 691200)
+          or ((time() - lotecheck_monitoring_initialized_timestamp_seconds > 691200)
+              unless (lotecheck_restore_last_success_timestamp_seconds > 0))
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Restauração verificada ausente há mais de oito dias
+          description: Execute o teste semanal com a identidade de backup autorizada.
+  - name: lotecheck-alertmanager
+    rules:
+      - alert: LoteCheckAlertmanagerIndisponivel
+        expr: up{job="alertmanager"} == 0 or absent(up{job="alertmanager"})
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: Alertmanager indisponível
+          description: O Prometheus perdeu a conexão com o serviço de notificações.

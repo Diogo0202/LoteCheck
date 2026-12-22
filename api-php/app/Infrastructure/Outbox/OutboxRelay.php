@@ -63,7 +63,8 @@ final readonly class OutboxRelay
                     $mensagem->attempts++;
                     $delay = min(60, 2 ** min($mensagem->attempts, 6));
                     $retryAfter = now()->addSeconds($delay)->toIso8601String();
-                    $mensagem->last_error = mb_substr("retry-after:{$retryAfter}\n".$erro::class.': '.$erro->getMessage(), 0, 4000);
+                    // Mensagens de exceção podem incorporar valores do payload ou parâmetros SQL.
+                    $mensagem->last_error = "retry-after:{$retryAfter}\n".$erro::class;
                     $mensagem->save();
 
                     Log::warning('Falha ao projetar evento do outbox.', [

@@ -1,0 +1,8 @@
+services:
+  alertmanager:
+    secrets:
+      - lotecheck_smtp_password
+
+secrets:
+  lotecheck_smtp_password:
+    file: ${LOTECHECK_ALERT_SMTP_PASSWORD_FILE:?Informe o arquivo da senha SMTP}
