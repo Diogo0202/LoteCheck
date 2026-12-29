@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Application\Auth\SegundoFator;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
-use Illuminate\Contracts\Auth\StatefulGuard;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -18,14 +20,36 @@ use Illuminate\Validation\ValidationException;
 
 final class AuthController extends Controller
 {
-    public function login(LoginRequest $request): UserResource
+    public function login(LoginRequest $request, SegundoFator $segundoFator): UserResource|JsonResponse
     {
         $credenciais = $request->safe()->only(['email', 'password']);
 
-        if (! $this->guardWeb()->attempt($credenciais)) {
-            throw ValidationException::withMessages([
-                'email' => 'E-mail ou senha inválidos.',
+        if ($segundoFator->obrigatorio()) {
+            abort_unless($request->hasSession(), 419, 'Abra a página de login novamente.');
+            $guard = $this->guardWeb();
+            if (! $guard->validate($credenciais)) {
+                event(new Failed('web', $guard->getLastAttempted(), $credenciais));
+                $this->senhaInvalida();
+            }
+
+            $usuario = $guard->getLastAttempted();
+            abort_unless($usuario instanceof User, 401);
+            $guard->getProvider()->rehashPasswordIfRequired($usuario, $credenciais);
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            $request->session()->put(SegundoFator::PENDENCIA, [
+                ...$segundoFator->confirmacao($usuario),
+                'credencial' => $guard->hashPasswordForCookie($usuario->getAuthPassword()),
+                'expira' => now()->addMinutes(10)->timestamp,
             ]);
+
+            return response()->json([
+                'etapa' => $usuario->totp_segredo === null ? 'ativacao' : 'totp',
+            ], 202)->header('Cache-Control', 'no-store');
+        }
+
+        if (! $this->guardWeb()->attempt($credenciais)) {
+            $this->senhaInvalida();
         }
 
         if ($request->hasSession()) {
@@ -67,9 +91,14 @@ final class AuthController extends Controller
         ]);
     }
 
-    private function guardWeb(): StatefulGuard
+    private function senhaInvalida(): never
     {
-        /** @var StatefulGuard $guard */
+        throw ValidationException::withMessages(['email' => 'E-mail ou senha inválidos.']);
+    }
+
+    private function guardWeb(): SessionGuard
+    {
+        /** @var SessionGuard $guard */
         $guard = Auth::guard('web');
 
         return $guard;

@@ -41,9 +41,18 @@ SELECT format('GRANT SELECT ON ALL TABLES IN SCHEMA dw TO %I', :'api_u') \gexec
 -- Worker (outbox:relay + projeções): lê/atualiza outbox_events, lê dimensões de origem
 -- (users só id e nome) e escreve em dw. Nenhum DELETE: as projeções só fazem upsert.
 SELECT format('GRANT USAGE ON SCHEMA public, dw TO %I', :'wrk_u') \gexec
-SELECT format('GRANT SELECT, UPDATE ON public.outbox_events TO %I', :'wrk_u') \gexec
-SELECT format('GRANT SELECT ON public.supervisores, public.catalogo_atividades, public.motivos_recusa TO %I', :'wrk_u') \gexec
-SELECT format('GRANT SELECT (id, nome) ON public.users TO %I', :'wrk_u') \gexec
+SELECT format('GRANT %s ON %s TO %I', privilegios, tabela, :'wrk_u')
+FROM (VALUES
+    ('SELECT, UPDATE', 'public.outbox_events'),
+    ('SELECT', 'public.supervisores'),
+    ('SELECT', 'public.catalogo_atividades'),
+    ('SELECT', 'public.motivos_recusa'),
+    ('SELECT (id, lote_id)', 'public.itens_chamado'),
+    ('SELECT (id, codigo_id_chamado)', 'public.lotes_chamados'),
+    ('SELECT (id, nome)', 'public.users')
+) AS permissoes(privilegios, tabela)
+WHERE to_regclass(tabela) IS NOT NULL
+\gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA dw TO %I', :'wrk_u') \gexec
 SELECT format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA dw TO %I', :'wrk_u') \gexec
 

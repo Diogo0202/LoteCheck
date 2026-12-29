@@ -86,10 +86,7 @@ final class EloquentLoteRepository implements LoteRepository
 
     public function buscarPorCodigo(CodigoChamado $codigo): ?LoteChamado
     {
-        $modelo = LoteChamadoModel::query()->where('codigo_id_chamado', $codigo->valor())->first();
-        if ($modelo === null && preg_match(CodigoChamado::FORMATO_TKT, $codigo->valor()) === 1) {
-            $modelo = LoteChamadoModel::query()->whereRaw('lower(codigo_id_chamado) = ?', [strtolower($codigo->valor())])->orderBy('id')->first();
-        }
+        $modelo = LoteChamadoModel::buscarPorCodigo($codigo);
         if ($modelo === null) {
             return null;
         }

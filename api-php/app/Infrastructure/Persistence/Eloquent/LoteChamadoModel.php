@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence\Eloquent;
 
+use App\Domain\Lote\CodigoChamado;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +18,18 @@ class LoteChamadoModel extends Model
     protected $fillable = ['codigo_id_chamado', 'supervisor_id', 'data_registro', 'criado_por', 'nome_planilha'];
 
     protected $casts = ['data_registro' => 'datetime'];
+
+    public static function buscarPorCodigo(CodigoChamado $codigo): ?self
+    {
+        $valor = $codigo->valor();
+        $lote = self::query()->where('codigo_id_chamado', $valor)->first();
+        if ($lote === null && preg_match(CodigoChamado::FORMATO_TKT, $valor) === 1) {
+            return self::query()->whereRaw('lower(codigo_id_chamado) = ?', [strtolower($valor)])
+                ->orderBy('id')->first();
+        }
+
+        return $lote;
+    }
 
     /** @return HasMany<ItemChamadoModel, $this> */
     public function itens(): HasMany

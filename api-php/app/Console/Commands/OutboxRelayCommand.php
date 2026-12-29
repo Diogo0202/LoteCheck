@@ -23,6 +23,12 @@ final class OutboxRelayCommand extends Command
                 return self::SUCCESS;
             }
 
+            if (! touch(config('outbox.heartbeat_path'))) {
+                $this->error('Não foi possível registrar a atividade do worker.');
+
+                return self::FAILURE;
+            }
+
             // Wait both after failures and empty polls; backoff in the query controls retries.
             sleep($count === 100 ? 0 : 1);
         } while (true);

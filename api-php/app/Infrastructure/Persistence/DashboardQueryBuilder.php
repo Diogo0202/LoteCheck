@@ -15,6 +15,7 @@ final class DashboardQueryBuilder
                 FROM dw.fato_item_chamado f
                 JOIN dw.dim_data dr ON dr.data_key = f.data_registro_key
                 WHERE dr.data BETWEEN CAST(? AS date) AND CAST(? AS date)
+                    AND f.colaborador_key IS NOT NULL
             ), dia_recorde AS (
                 SELECT data, count(DISTINCT (lote_codigo, colaborador_key))::int AS total_matriculas
                 FROM pedidos

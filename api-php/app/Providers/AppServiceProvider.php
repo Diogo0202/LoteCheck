@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Application\Auth\SegundoFator;
 use App\Domain\Auth\Clock;
 use App\Http\Middleware\EncryptApiTraffic;
 use App\Infrastructure\Clock\SystemClock;
@@ -55,6 +56,15 @@ class AppServiceProvider extends ServiceProvider
         }
 
         $this->registrarLimitadorDeLogin();
+        RateLimiter::for('segundo-fator', static function (Request $request): array {
+            $usuario = $request->hasSession() ? $request->session()->get(SegundoFator::PENDENCIA.'.usuario') : null;
+            $limites = [Limit::perMinute(20)->by('ip:'.$request->ip())];
+            if (is_int($usuario)) {
+                $limites[] = Limit::perMinute(5)->by('usuario:'.$usuario);
+            }
+
+            return $limites;
+        });
     }
 
     /**

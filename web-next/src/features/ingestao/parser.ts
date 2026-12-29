@@ -64,14 +64,17 @@ const CAMPOS: Array<{ nome: CabecalhoPlanilha; cabecalhos: string[]; obrigatorio
   { nome: "motivo_ajuste", cabecalhos: ["MOTIVO DA PAUSA", "MOTIVO PAUSA", "MOTIVO AJUSTE", "MOTIVO DO AJUSTE"], obrigatorio: true },
 ];
 
-export function normalizarTexto(valor: string): string {
+export function normalizarNomeAtividade(valor: string): string {
   return valor
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleUpperCase("pt-BR")
-    .replace(/[^A-Z0-9]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
+}
+
+function normalizarCabecalho(valor: string): string {
+  return normalizarNomeAtividade(valor).replace(/[^A-Z0-9]+/g, " ").trim();
 }
 
 export function lerArquivoPlanilha(
@@ -83,7 +86,7 @@ export function lerArquivoPlanilha(
   }
 
   // sheetRows limita a leitura: cabeçalho + MAX_ITENS linhas + 1 para detectar excesso.
-  const workbook = XLSX.read(dados, { type: "array", cellDates: true, sheetRows: MAX_ITENS + 2 });
+  const workbook = XLSX.read(dados, { type: "array", cellDates: false, sheetRows: MAX_ITENS + 2 });
   const nomeFolha = workbook.SheetNames[0];
   if (!nomeFolha) {
     return { itens: [], erros: [{ linha: 1, campo: "arquivo", erro: "A planilha não contém abas." }] };
@@ -110,8 +113,8 @@ export function lerFolha(
 
   for (let coluna = intervalo.s.c; coluna <= intervalo.e.c; coluna += 1) {
     const valor = textoCelula(folha, 0, coluna);
-    const normalizado = normalizarTexto(valor);
-    const campo = CAMPOS.find((item) => item.cabecalhos.some((nome) => normalizarTexto(nome) === normalizado));
+    const normalizado = normalizarCabecalho(valor);
+    const campo = CAMPOS.find((item) => item.cabecalhos.some((nome) => normalizarCabecalho(nome) === normalizado));
     if (!campo) continue;
 
     if (indices.has(campo.nome)) {
@@ -128,7 +131,11 @@ export function lerFolha(
   }
   if (erros.length > 0) return { itens: [], erros };
 
-  const atividadesPorNome = new Map(atividades.map((atividade) => [normalizarTexto(atividade.nome), atividade.id]));
+  const atividadesPorNome = new Map<string, number | null>();
+  for (const atividade of atividades) {
+    const nome = normalizarNomeAtividade(atividade.nome);
+    atividadesPorNome.set(nome, atividadesPorNome.has(nome) ? null : atividade.id);
+  }
   const itens: ItemImportacao[] = [];
 
   for (let linha = 1; linha <= intervalo.e.r; linha += 1) {
@@ -167,7 +174,7 @@ export function lerFolha(
     if (temHorarios && !horaFim) errosDaLinha.push({ linha: linhaPlanilha, campo: "hora_fim", erro: "Use uma hora válida, como 09:00." });
 
     const atividadeOrigem = textoValor(valores.atividade).trim();
-    const atividadeId = atividadesPorNome.get(normalizarTexto(atividadeOrigem)) ?? null;
+    const atividadeId = atividadesPorNome.get(normalizarNomeAtividade(atividadeOrigem)) ?? null;
     const celula = textoValor(valores.celula).trim() || null;
     if (celula && celula.length > 255) errosDaLinha.push({ linha: linhaPlanilha, campo: "celula", erro: "Informe até 255 caracteres." });
 

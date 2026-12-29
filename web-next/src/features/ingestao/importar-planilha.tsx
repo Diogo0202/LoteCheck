@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, apiJson } from "@/lib/api/client";
 import { sessaoKey } from "@/lib/api/sessao";
-import { lerArquivoPlanilha, MAX_BYTES, mensagemLimiteBytes, normalizarTexto, type AtividadeCatalogo, type ErroImportacao, type ResultadoImportacao } from "./parser";
+import { lerArquivoPlanilha, MAX_BYTES, mensagemLimiteBytes, normalizarNomeAtividade, type AtividadeCatalogo, type ErroImportacao, type ResultadoImportacao } from "./parser";
 
 type Catalogos = { atividades: AtividadeCatalogo[]; supervisores: { id: number; nome: string }[] };
 type LoteCriado = { codigo_id_chamado: string; total_matriculas: number; nome_planilha: string };
@@ -43,7 +43,7 @@ export function ImportarPlanilha({ aoRegistrar }: { aoRegistrar: () => void }) {
     const nomes = new Map<string, string>();
     for (const item of resultado?.itens ?? []) {
       if (item.atividade_origem && item.atividade_id === null) {
-        nomes.set(normalizarTexto(item.atividade_origem), item.atividade_origem);
+        nomes.set(normalizarNomeAtividade(item.atividade_origem), item.atividade_origem);
       }
     }
     return [...nomes];
@@ -98,7 +98,7 @@ export function ImportarPlanilha({ aoRegistrar }: { aoRegistrar: () => void }) {
         data_atividade: item.data_atividade,
         hora_inicio: item.hora_inicio,
         hora_fim: item.hora_fim,
-        atividade_id: item.atividade_id ?? associacoes[normalizarTexto(item.atividade_origem)] ?? null,
+        atividade_id: item.atividade_id ?? associacoes[normalizarNomeAtividade(item.atividade_origem)] ?? null,
         motivo_ajuste: item.motivo_ajuste,
       }));
       const resposta = await apiJson<{ data: LoteCriado }>("/api/lotes", {

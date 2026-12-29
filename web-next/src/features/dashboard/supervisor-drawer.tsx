@@ -149,7 +149,7 @@ export function SupervisorDrawer({
                     </div>
                     {lote.data && <div className="flex flex-wrap gap-2">
                       <a className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
-                        href={`/api/lotes/${encodeURIComponent(lote.data.data.codigo_id_chamado)}/export.xlsx`}>
+                        href={`/api/lote/export.xlsx?codigo=${encodeURIComponent(lote.data.data.codigo_id_chamado)}`}>
                         <Download aria-hidden="true" className="size-4" /> Exportar
                       </a>
                       <a className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/85"

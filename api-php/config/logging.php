@@ -78,6 +78,7 @@ return [
             'path' => env('LOG_SEGURANCA_PATH', storage_path('logs/seguranca.log')),
             'level' => 'info',
             'days' => 90,
+            'permission' => 0640,
             'replace_placeholders' => true,
         ],
 

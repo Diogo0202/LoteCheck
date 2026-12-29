@@ -16,6 +16,47 @@ function arquivoXlsx(linhas) {
 const atividades = [{ id: 7, nome: "Orientação" }];
 
 describe("parser de planilhas", () => {
+  it("preserva a data e a hora das células formatadas do Excel", () => {
+    const livro = XLSX.utils.book_new();
+    const folha = XLSX.utils.aoa_to_sheet([
+      ["MATRÍCULA", "DATA INICIO ATIVIDADE", "HORA INICIO", "HORA FIM", "MOTIVO AJUSTE"],
+      ["00123", 45000, 8 / 24, 9 / 24, "Orientação"],
+    ]);
+    folha.B2.z = "dd/mm/yyyy";
+    folha.C2.z = "hh:mm";
+    folha.D2.z = "hh:mm";
+    XLSX.utils.book_append_sheet(livro, folha, "Folha1");
+
+    const fusoOriginal = process.env.TZ;
+    try {
+      for (const fuso of ["UTC", "America/Sao_Paulo"]) {
+        process.env.TZ = fuso;
+        for (const [date1904, data] of [[false, "2023-03-15"], [true, "2027-03-16"]]) {
+          livro.Workbook = { WBProps: { date1904 } };
+          const resultado = lerArquivoPlanilha(XLSX.write(livro, { type: "array", bookType: "xlsx" }), []);
+          assert.deepEqual(resultado.erros, []);
+          assert.equal(resultado.itens[0].data_atividade, data);
+          assert.equal(resultado.itens[0].hora_inicio, "08:00:00");
+          assert.equal(resultado.itens[0].hora_fim, "09:00:00");
+        }
+      }
+    } finally {
+      if (fusoOriginal === undefined) delete process.env.TZ;
+      else process.env.TZ = fusoOriginal;
+    }
+  });
+
+  it("separa nomes de atividade que diferem pela pontuação", () => {
+    const folha = XLSX.utils.aoa_to_sheet([
+      ["MATRÍCULA", "DATA", "MOTIVO AJUSTE", "ATIVIDADE"],
+      ["00123", "15/03/2023", "Orientação", "ATRASO/BH"],
+      ["00456", "15/03/2023", "Orientação", "ATRASO BH"],
+    ]);
+    const resultado = lerFolha(folha, [{ id: 10, nome: "ATRASO/BH" }, { id: 20, nome: "ATRASO BH" }]);
+    assert.deepEqual(resultado.erros, []);
+    assert.deepEqual(resultado.itens.map(item => item.atividade_id), [10, 20]);
+  });
+
   it("normaliza cabeçalhos fora de ordem e preserva zeros pelo formato Excel", () => {
     const folha = XLSX.utils.aoa_to_sheet([
       ["Motivo Ajuste", "ATIVIDADE", "HORA FIM", "Célula", "Matrícula", "Data Inicio Atividade", "Hora Inicio"],

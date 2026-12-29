@@ -1,0 +1,255 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: ausência da coleta
+    input_series:
+      - series: 'up{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LoteCheckColetaOutboxParada
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              severity: critical
+            exp_annotations:
+              summary: Coleta do outbox sem atualização
+              description: Verifique se o worker está em execução e se o healthcheck publica métricas.
+  - name: worker parado com coleta ativa
+    input_series:
+      - series: 'lotecheck_outbox_collected_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+15x8'
+      - series: 'lotecheck_outbox_last_poll_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+0x8'
+      - series: 'lotecheck_outbox_heartbeat_limit_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '60+0x8'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: LoteCheckWorkerInativo
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Worker do outbox sem atividade
+              description: O último ciclo do relay ultrapassou o limite de atividade.
+  - name: falha de consulta e eventos atrasados
+    input_series:
+      - series: 'lotecheck_outbox_collected_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+15x8'
+      - series: 'lotecheck_outbox_database_available{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0 0 0 0 1 1 1 1 1'
+      - series: 'lotecheck_outbox_lag_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '420 420 420 420 0 0 0 0 0'
+      - series: 'lotecheck_outbox_lag_limit_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '300+0x8'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LoteCheckBancoOutboxIndisponivel
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Falha na consulta do outbox
+              description: Verifique a disponibilidade do PostgreSQL e a conexão do worker.
+      - eval_time: 45s
+        alertname: LoteCheckOutboxAtrasado
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Eventos pendentes com atraso
+              description: O evento mais antigo está pendente há 7m 0s.
+      - eval_time: 1m15s
+        alertname: LoteCheckBancoOutboxIndisponivel
+        exp_alerts: []
+      - eval_time: 1m15s
+        alertname: LoteCheckOutboxAtrasado
+        exp_alerts: []
+  - name: serviços de monitoramento indisponíveis
+    input_series:
+      - series: 'up{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+0x8'
+      - series: 'up{job="alertmanager",instance="alertmanager:9093"}'
+        values: '0+0x8'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LoteCheckExporterIndisponivel
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Coletor de métricas indisponível
+              description: Verifique o serviço metrics-exporter e a conexão do Prometheus.
+      - eval_time: 45s
+        alertname: LoteCheckAlertmanagerIndisponivel
+        exp_alerts:
+          - exp_labels:
+              job: alertmanager
+              instance: alertmanager:9093
+              severity: critical
+            exp_annotations:
+              summary: Alertmanager indisponível
+              description: O Prometheus perdeu a conexão com o serviço de notificações.
+  - name: fila alta e falhas de projeção
+    input_series:
+      - series: 'lotecheck_outbox_collected_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+15x10'
+      - series: 'lotecheck_outbox_pending{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '100001+0x5 0+0x4'
+      - series: 'lotecheck_outbox_backlog_limit{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '100000+0x10'
+      - series: 'lotecheck_outbox_events{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '100001+0x5 0+0x4'
+      - series: 'lotecheck_outbox_failed_pending{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '2+0x5 0+0x4'
+    alert_rule_test:
+      - eval_time: 1m15s
+        alertname: LoteCheckOutboxFilaAlta
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Fila do outbox acima do limite
+              description: Existem 100001 eventos aguardando projeção.
+      - eval_time: 1m15s
+        alertname: LoteCheckOutboxTabelaAlta
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Tabela outbox acima de 100 mil registros
+              description: Confira a política de retenção e a capacidade do banco.
+      - eval_time: 1m15s
+        alertname: LoteCheckOutboxFalhasPendentes
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Eventos com falhas de projeção
+              description: Existem 2 eventos pendentes que já falharam.
+      - eval_time: 2m
+        alertname: LoteCheckOutboxFilaAlta
+        exp_alerts: []
+  - name: crescimento rápido
+    input_series:
+      - series: 'lotecheck_outbox_collected_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+15x30'
+      - series: 'lotecheck_outbox_events{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0+300x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LoteCheckOutboxCrescimentoRapido
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Crescimento acelerado do outbox
+              description: A tabela cresce mais de mil registros por minuto.
+  - name: arquivo de métricas ilegível
+    input_series:
+      - series: 'node_textfile_scrape_error{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: LoteCheckArquivoMetricasIlegivel
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Falha na leitura das métricas do LoteCheck
+              description: Verifique o arquivo publicado pelo healthcheck do worker.
+  - name: vencimento do prazo de backup
+    start_timestamp: 97200
+    input_series:
+      - series: 'lotecheck_monitoring_initialized_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '3600+0x8'
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: LoteCheckBackupAtrasado
+        exp_alerts: []
+      - eval_time: 1m15s
+        alertname: LoteCheckBackupAtrasado
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Backup válido ausente há mais de 26 horas
+              description: Verifique a execução diária e a disponibilidade do armazenamento.
+  - name: vencimento do prazo de restauração
+    start_timestamp: 694800
+    input_series:
+      - series: 'lotecheck_monitoring_initialized_timestamp_seconds{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '3600+0x8'
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: LoteCheckRestauracaoAtrasada
+        exp_alerts: []
+      - eval_time: 1m15s
+        alertname: LoteCheckRestauracaoAtrasada
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: warning
+            exp_annotations:
+              summary: Restauração verificada ausente há mais de oito dias
+              description: Execute o teste semanal com a identidade de backup autorizada.
+  - name: backup com falha e recuperação
+    input_series:
+      - series: 'lotecheck_backup_last_result{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: LoteCheckBackupFalhou
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Último backup falhou
+              description: Confira os logs do backup e repita a operação.
+      - eval_time: 1m
+        alertname: LoteCheckBackupFalhou
+        exp_alerts: []
+  - name: restauração com falha e recuperação
+    input_series:
+      - series: 'lotecheck_restore_last_result{job="lotecheck",instance="metrics-exporter:9100"}'
+        values: '0 0 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: LoteCheckRestauracaoFalhou
+        exp_alerts:
+          - exp_labels:
+              job: lotecheck
+              instance: metrics-exporter:9100
+              severity: critical
+            exp_annotations:
+              summary: Último teste de restauração falhou
+              description: Confira a integridade do arquivo e a restauração no banco isolado.
+      - eval_time: 1m
+        alertname: LoteCheckRestauracaoFalhou
+        exp_alerts: []
