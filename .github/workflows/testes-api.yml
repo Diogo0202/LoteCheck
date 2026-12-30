@@ -1,0 +1,75 @@
+name: Testes da API
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pest:
+    name: Pest (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Uma suíte com falha não esconde o resultado da outra.
+      fail-fast: false
+      matrix:
+        suite: [Unit, Feature]
+
+    services:
+      # O nome do serviço é o host exigido por tests/RefreshTestDatabase.php.
+      postgres-test:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: lotecheck_test
+          POSTGRES_USER: lotecheck_test
+          POSTGRES_PASSWORD: lotecheck-test
+          TZ: America/Sao_Paulo
+          PGTZ: America/Sao_Paulo
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U lotecheck_test -d lotecheck_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construir a imagem PHP do projeto
+        run: docker build --tag lotecheck-api docker/php
+
+      - name: Instalar dependências
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/api-php:/var/www/api" lotecheck-api \
+            sh -ec 'composer install --no-interaction --no-progress --prefer-dist
+                    cp .env.example .env
+                    php artisan key:generate --no-interaction'
+
+      - name: Rodar a suíte
+        shell: bash
+        run: |
+          docker run --rm --network "${{ job.services.postgres-test.network }}" \
+            -v "$GITHUB_WORKSPACE/api-php:/var/www/api" lotecheck-api \
+            ./vendor/bin/pest --testsuite=${{ matrix.suite }} --compact --colors=never 2>&1 | tee resultado.txt
+
+      - name: Resumir o resultado
+        if: ${{ !cancelled() && hashFiles('resultado.txt') != '' }}
+        shell: bash
+        run: |
+          {
+            echo '### Pest (${{ matrix.suite }})'
+            echo '```'
+            tail -n 200 resultado.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          resumo="$(grep -aE '^ *(Tests|Duration):' resultado.txt | sed 's/^ *//' | paste -sd ' ' -)"
+          echo "::notice title=Pest (${{ matrix.suite }})::${resumo:-A suíte terminou sem totais; veja o log.}"
